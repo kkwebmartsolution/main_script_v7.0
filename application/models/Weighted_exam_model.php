@@ -226,7 +226,22 @@ class Weighted_exam_model extends CI_Model
 
     public function gradeFor($percentage)
     {
-        if($percentage===null)return null;return $this->db->where('branch_id',$this->branchId())->where('minimum_percentage <=',(float)$percentage)->where('maximum_percentage >=',(float)$percentage)->order_by('sort_order')->get('weighted_exam_grade_rules')->row_array();
+        if($percentage===null)return null;
+        $rules=$this->db->where('branch_id',$this->branchId())->order_by('sort_order')->get('weighted_exam_grade_rules')->result_array();
+        foreach($rules as $rule)if((float)$percentage>=(float)$rule['minimum_percentage']&&(float)$percentage<=(float)$rule['maximum_percentage'])return $rule;
+        if($rules)return null;
+        // Match the default ranges shown on the Grade Rules page when a branch
+        // has not saved its own grading scale yet.
+        $defaults=[
+            ['name'=>'Distinction','minimum_percentage'=>80,'maximum_percentage'=>100,'is_pass'=>1],
+            ['name'=>'First Division','minimum_percentage'=>60,'maximum_percentage'=>79.99,'is_pass'=>1],
+            ['name'=>'Second Division','minimum_percentage'=>45,'maximum_percentage'=>59.99,'is_pass'=>1],
+            ['name'=>'Pass','minimum_percentage'=>33,'maximum_percentage'=>44.99,'is_pass'=>1],
+            ['name'=>'Fail','minimum_percentage'=>0,'maximum_percentage'=>32.99,'is_pass'=>0],
+        ];
+        $value=round((float)$percentage,2);
+        foreach($defaults as $default)if($value>=$default['minimum_percentage']&&$value<=$default['maximum_percentage'])return $default+['id'=>null,'branch_id'=>$this->branchId(),'sort_order'=>0];
+        return null;
     }
 
     public function workingDays($classId,$sectionId,$sessionId)

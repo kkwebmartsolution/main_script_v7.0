@@ -28,6 +28,7 @@
 <!-- Main Container Starts -->
 <div class="container px-md-0 main-container">
     <p><?php echo $page_data['description']; ?></p>
+    <p><a class="btn btn-1" href="<?php echo base_url(html_escape($cms_setting['url_alias']) . '/weighted_exam_results'); ?>"><i class="fas fa-chart-column"></i> Weighted Exam Results</a></p>
     <?php echo form_open('home/examResultsPrintFn', array('class' => 'printIn')); ?>
     <div class="box2 form-box">
         <div class="row">

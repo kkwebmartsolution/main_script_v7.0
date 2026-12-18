@@ -1251,6 +1251,11 @@
                             </ul>
                         </li>
                     <?php } ?>
+                    <?php if (get_permission('exam', 'is_add')) { ?>
+                        <li class="<?= $main_menu == 'question_paper' ? 'nav-active' : '' ?>">
+                            <a href="<?= base_url('question_paper') ?>"><i class="far fa-file-alt"></i><span>Question Paper</span></a>
+                        </li>
+                    <?php } ?>
                     <?php
                     if (
                         get_permission('weighted_exam_setup', 'is_view') ||

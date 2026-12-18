@@ -544,6 +544,72 @@ class Home extends Frontend_Controller
         $this->load->view('home/layout/index', $this->data);
     }
 
+    /** Public lookup for published weighted-exam results, scoped to the school URL alias. */
+    public function weighted_exam_results()
+    {
+        $branchID = (int)$this->home_model->getDefaultBranch();
+        $this->data['branchID'] = $branchID;
+        $this->data['page_data'] = $this->home_model->get('front_cms_exam_results', ['branch_id'=>$branchID], true);
+        $this->data['weighted_exams'] = $this->db->select('id,name,session_id,status')->where('branch_id',$branchID)->where_in('status',['active','finalized','published'])->order_by('id','DESC')->get('weighted_exams')->result_array();
+        $this->data['weighted_classes'] = $this->db->where('branch_id',$branchID)->order_by('name')->get('class')->result_array();
+        $this->load->view('home/weighted_exam_results', $this->data);
+    }
+
+    public function weighted_exam_sections()
+    {
+        $branchID=(int)$this->home_model->getDefaultBranch();$classID=(int)$this->input->post('class_id');
+        $rows=$this->db->select('s.id,s.name')->from('sections_allocation sa')->join('section s','s.id=sa.section_id')->where(['sa.class_id'=>$classID,'s.branch_id'=>$branchID])->order_by('s.name')->get()->result_array();
+        $html='<option value="">'.html_escape(translate('select')).'</option>';foreach($rows as $row)$html.='<option value="'.(int)$row['id'].'">'.html_escape($row['name']).'</option>';echo $html;
+    }
+
+    public function weighted_exam_lookup()
+    {
+        $branchID=(int)$this->home_model->getDefaultBranch();$examID=(int)$this->input->post('exam_id');$classID=(int)$this->input->post('class_id');$sectionID=(int)$this->input->post('section_id');$component=(string)$this->input->post('component');$studentQuery=trim((string)$this->input->post('student'));$action=(string)$this->input->post('action');
+        if(!in_array($component,['unit1','unit2','half_yearly','annual'],true)||$examID<1||$classID<1||$sectionID<1){$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'Exam, class, section aur result type select karein.']));return;}
+        $exam=$this->db->where(['id'=>$examID,'branch_id'=>$branchID])->where_in('status',['active','finalized','published'])->get('weighted_exams')->row_array();
+        $assigned=$this->db->where(['exam_id'=>$examID,'class_id'=>$classID,'section_id'=>$sectionID])->count_all_results('weighted_exam_classes');
+        if(!$exam||!$assigned){$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'Is selection ke liye published result nahi mila.']));return;}
+        if($action==='students'){
+            $offset=max(0,(int)$this->input->post('offset'));$this->db->select('e.id enroll_id,e.roll,s.register_no,s.first_name,s.last_name')->from('enroll e')->join('student s','s.id=e.student_id')->where(['e.branch_id'=>$branchID,'e.session_id'=>$exam['session_id'],'e.class_id'=>$classID,'e.section_id'=>$sectionID,'s.active'=>1]);
+            if($studentQuery!=='')$this->db->group_start()->like('s.first_name',$studentQuery)->or_like('s.last_name',$studentQuery)->or_like('s.register_no',$studentQuery)->or_like('e.roll',$studentQuery)->group_end();
+            $students=$this->db->order_by('e.roll','ASC')->order_by('s.first_name','ASC')->limit(11,$offset)->get()->result_array();$hasMore=count($students)>10;if($hasMore)array_pop($students);$html='';
+            foreach($students as $student){$name=trim($student['first_name'].' '.$student['last_name']);$html.='<button type="button" class="weighted-student-option" data-enroll="'.(int)$student['enroll_id'].'"><span class="weighted-student-avatar"><i class="fas fa-user"></i></span><span class="weighted-student-main"><span class="weighted-student-name">'.html_escape($name).'</span><span class="weighted-student-details">Roll '.html_escape($student['roll']).' · '.html_escape($student['register_no']).'</span></span><i class="fas fa-chevron-right weighted-student-arrow"></i></button>';}
+            $this->output->set_content_type('application/json')->set_output(json_encode(['status'=>1,'html'=>$html,'has_more'=>$hasMore,'next_offset'=>$offset+count($students),'message'=>$html?'':'Is class aur section mein koi student nahi mila.']));return;
+        }
+        if($action==='result'){
+            $enrollID=(int)$this->input->post('enroll_id');
+            $row=$this->db->select('r.enroll_id,r.snapshot,r.overall_percentage,r.result_label,r.result_status,r.class_position,r.working_days,e.roll,s.register_no,s.first_name,s.last_name')->from('weighted_exam_individual_results r')->join('enroll e','e.id=r.enroll_id')->join('student s','s.id=e.student_id')->where(['r.exam_id'=>$examID,'r.enroll_id'=>$enrollID,'r.component'=>$component,'r.publication_status'=>'published','e.branch_id'=>$branchID,'e.session_id'=>$exam['session_id'],'e.class_id'=>$classID,'e.section_id'=>$sectionID,'s.active'=>1])->get()->row_array();
+            $html=$row?$this->weightedPublicResultHtml($row,$exam,$component):'';$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>$html?1:0,'message'=>$html?'':'Is student ke liye result abhi publish nahi hua hai.','html'=>$html]));return;
+        }
+        $this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'Invalid request.']));
+    }
+
+    private function weightedPublicResultHtml(array $row,array $exam,$component)
+    {
+        $snap=json_decode($row['snapshot'],true);if(!$snap)return '';$alias=$this->data['cms_setting']['url_alias'];$download=base_url($alias.'/weighted_exam_download/'.$exam['id'].'/'.$component.'/'.$row['enroll_id']);$html='<article class="weighted-result-card"><h3>'.html_escape(trim($row['first_name'].' '.$row['last_name'])).'</h3><div class="weighted-result-meta">Register No. '.html_escape($row['register_no']).' &nbsp; · &nbsp; Roll '.html_escape($row['roll']).' &nbsp; · &nbsp; '.html_escape($exam['name']).' — '.html_escape($this->weightedComponentName($component)).'</div><div class="weighted-result-summary"><strong>'.html_escape(number_format((float)$row['overall_percentage'],2)).'% &nbsp; '.html_escape($row['result_label']).'</strong><a class="weighted-download-btn" href="'.html_escape($download).'" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> Download Marksheet PDF</a></div><div class="table-responsive"><table class="table table-bordered"><thead><tr><th>Subject</th><th>Marks</th><th>Percentage</th><th>Grade</th></tr></thead><tbody>';
+        foreach((array)($snap['subjects']??[]) as $sub){$res=$sub['result']??[];$obt=$res['obtained']??($res['obtained_marks']??'—');$full=$res['full_marks']??'—';$pct=$res['percentage']??null;$grade=$res['grade']['name']??'';$status=$res['status']??'';$marks=($obt===null?'—':(string)$obt).' / '.(string)$full;if($status==='absent')$marks='Absent';elseif($status==='exempt')$marks='Exempt';$html.='<tr><td>'.html_escape($sub['name']??'').'</td><td>'.html_escape($marks).'</td><td>'.($pct===null?'—':html_escape(number_format((float)$pct,2).'%')).'</td><td>'.html_escape($grade).'</td></tr>';}
+        return $html.'</tbody></table></article>';
+    }
+
+    public function weighted_exam_download($examId,$component,$enrollId)
+    {
+        $branchID=(int)$this->home_model->getDefaultBranch();$examId=(int)$examId;$enrollId=(int)$enrollId;
+        if(!in_array($component,['unit1','unit2','half_yearly','annual'],true))show_404();
+        $result=$this->db->select('r.*')->from('weighted_exam_individual_results r')->join('weighted_exams we','we.id=r.exam_id')->join('enroll e','e.id=r.enroll_id')->where(['r.exam_id'=>$examId,'r.enroll_id'=>$enrollId,'r.component'=>$component,'r.publication_status'=>'published','we.branch_id'=>$branchID,'e.branch_id'=>$branchID])->get()->row_array();
+        if(!$result)show_404();
+        $student=$this->db->select("e.*,s.register_no,CONCAT_WS(' ',s.first_name,s.last_name) student_name,COALESCE(NULLIF(p.father_name,''),p.name,'') guardian_name,c.name class_name,se.name section_name,b.name branch_name,b.school_name,b.address,b.city,b.state,b.email,b.mobileno,b.institution_code,sy.school_year")
+            ->from('enroll e')->join('student s','s.id=e.student_id')->join('parent p','p.id=s.parent_id','left')->join('class c','c.id=e.class_id')->join('section se','se.id=e.section_id')->join('branch b','b.id=e.branch_id')->join('schoolyear sy','sy.id=e.session_id')
+            ->where(['e.id'=>$enrollId,'e.branch_id'=>$branchID])->get()->row_array();
+        if(!$student)show_404();$record=json_decode($result['snapshot'],true);if(!$record)show_404();
+        $html=$this->load->view('weighted_exam/individual_marksheet',['result'=>$result,'record'=>$record,'student'=>$student,'pdf'=>true],true);$registerNo=preg_replace('/[^A-Za-z0-9_-]/','-',(string)$student['register_no']);$filename='weighted-'.$component.'-'.$registerNo.'.pdf';
+        $this->load->library('html2pdf',['format'=>'A4','margin_left'=>7,'margin_right'=>7,'margin_top'=>7,'margin_bottom'=>7]);$this->html2pdf->mpdf->autoScriptToLang=true;$this->html2pdf->mpdf->autoLangToFont=true;$this->html2pdf->mpdf->WriteHTML($html);$this->output->set_content_type('application/pdf')->set_header('Content-Disposition: attachment; filename="'.$filename.'"')->set_output($this->html2pdf->mpdf->Output($filename,'S'));
+    }
+
+    private function weightedComponentName($component)
+    {
+        $names=['unit1'=>'Unit 1','unit2'=>'Unit 2','half_yearly'=>'Half-Yearly','annual'=>'Annual'];return isset($names[$component])?$names[$component]:'';
+    }
+
     public function examResultsPrintFn()
     {
         $this->load->model('exam_model');
