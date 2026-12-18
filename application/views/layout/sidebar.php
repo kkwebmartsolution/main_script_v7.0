@@ -1282,6 +1282,7 @@
                                 <?php if (get_permission('weighted_exam_marksheet', 'is_view')) { ?><li class="<?=$sub_page=='weighted_exam/marksheet'?'nav-active':''?>"><a href="<?=base_url('weighted_exam/marksheet')?>"><span><i class="fas fa-caret-right"></i> Generate Marksheet</span></a></li><?php } ?>
                                 <?php if (get_permission('weighted_exam_reports', 'is_view')) { ?><li class="<?=$sub_page=='weighted_exam/reports'?'nav-active':''?>"><a href="<?=base_url('weighted_exam/reports')?>"><span><i class="fas fa-caret-right"></i> Exam Reports</span></a></li><?php } ?>
                                 <?php if (get_permission('weighted_exam_grades', 'is_view')) { ?><li class="<?=$sub_page=='weighted_exam/grades'?'nav-active':''?>"><a href="<?=base_url('weighted_exam/grades')?>"><span><i class="fas fa-caret-right"></i> Grade Rules</span></a></li><?php } ?>
+                                <?php if (get_permission('weighted_exam_setup', 'is_view')) { ?><li class="<?=$sub_page=='weighted_exam/result_fee_rules'?'nav-active':''?>"><a href="<?=base_url('weighted_exam/result_fee_rules')?>"><span><i class="fas fa-caret-right"></i> Result Fee Eligibility</span></a></li><?php } ?>
                             </ul>
                         </li>
                     <?php } ?>

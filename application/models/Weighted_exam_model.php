@@ -82,6 +82,48 @@ class Weighted_exam_model extends CI_Model
         return $this->db->where('branch_id',$this->branchId())->order_by('name')->get('section')->result_array();
     }
 
+    public function resultFeeTypes($branchId = null,$examId = null,$classId = null,$sectionId = null)
+    {
+        $branchId=$branchId===null?$this->branchId():(int)$branchId;
+        if((int)$examId>0&&(int)$classId>0&&(int)$sectionId>0){
+            $exam=$this->db->where(['id'=>(int)$examId,'branch_id'=>$branchId])->get('weighted_exams')->row_array();if(!$exam)return [];
+            return $this->db->distinct()->select('ft.id,ft.name')->from('fee_allocation fa')->join('enroll e','e.id=fa.student_id')->join('fee_groups_details fgd','fgd.fee_groups_id=fa.group_id')->join('fees_type ft','ft.id=fgd.fee_type_id')->where(['fa.session_id'=>(int)$exam['session_id'],'e.branch_id'=>$branchId,'e.session_id'=>(int)$exam['session_id'],'e.class_id'=>(int)$classId,'e.section_id'=>(int)$sectionId,'ft.branch_id'=>$branchId])->order_by('ft.name')->get()->result_array();
+        }
+        return $this->db->where('branch_id',$branchId)->order_by('name')->get('fees_type')->result_array();
+    }
+
+    public function requiredResultFeeTypeIds($examId,$classId,$sectionId,$branchId = null)
+    {
+        $branchId=$branchId===null?$this->branchId():(int)$branchId;
+        $rows=$this->db->select('fee_type_id')->where(['branch_id'=>$branchId,'exam_id'=>(int)$examId,'class_id'=>(int)$classId,'section_id'=>(int)$sectionId])->get('weighted_exam_result_fee_requirements')->result_array();
+        return array_map('intval',array_column($rows,'fee_type_id'));
+    }
+
+    public function saveResultFeeRequirements($examId,$classId,$sectionId,array $feeTypeIds)
+    {
+        $branchId=$this->branchId();$exam=$this->exam($examId);
+        if(!$exam||!$this->canAccessClassSection($examId,$classId,$sectionId))throw new RuntimeException('Select a class and section assigned to this examination.');
+        $feeTypeIds=array_values(array_unique(array_filter(array_map('intval',$feeTypeIds))));
+        if($feeTypeIds){$available=$this->resultFeeTypes($branchId,$examId,$classId,$sectionId);$validIds=array_map('intval',array_column($available,'id'));if(count(array_intersect($feeTypeIds,$validIds))!==count($feeTypeIds))throw new RuntimeException('Select only fee types assigned to this class and section for the exam session.');}
+        $this->db->trans_begin();$this->db->where(['branch_id'=>$branchId,'exam_id'=>(int)$examId,'class_id'=>(int)$classId,'section_id'=>(int)$sectionId])->delete('weighted_exam_result_fee_requirements');
+        foreach($feeTypeIds as $feeTypeId)$this->db->insert('weighted_exam_result_fee_requirements',['branch_id'=>$branchId,'exam_id'=>(int)$examId,'class_id'=>(int)$classId,'section_id'=>(int)$sectionId,'fee_type_id'=>$feeTypeId,'created_by'=>get_loggedin_user_id()]);
+        if($this->db->trans_status()===false){$this->db->trans_rollback();throw new RuntimeException('Unable to save result fee requirements.');}$this->db->trans_commit();return count($feeTypeIds);
+    }
+
+    /** Returns enrollment IDs with at least one assigned required fee still outstanding. */
+    public function resultFeeBlockedEnrollments($branchId,$examId,$classId,$sectionId)
+    {
+        $branchId=(int)$branchId;$examId=(int)$examId;$classId=(int)$classId;$sectionId=(int)$sectionId;
+        $exam=$this->db->where(['id'=>$examId,'branch_id'=>$branchId])->get('weighted_exams')->row_array();if(!$exam)return [];
+        $required=$this->requiredResultFeeTypeIds($examId,$classId,$sectionId,$branchId);if(!$required)return [];
+        $rows=$this->db->select('fa.student_id AS enroll_id,ft.id AS fee_type_id,ft.name AS fee_name,MAX(CASE WHEN ft.system=1 THEN fa.prev_due ELSE fgd.amount END) AS required_amount,SUM(IFNULL(fp.amount,0)+IFNULL(fp.discount,0)) AS paid_amount',false)
+            ->from('fee_allocation fa')->join('enroll e','e.id=fa.student_id','inner')->join('fee_groups_details fgd','fgd.fee_groups_id=fa.group_id','inner')->join('fees_type ft','ft.id=fgd.fee_type_id','inner')
+            ->join('fee_payment_history fp','fp.allocation_id=fa.id AND fp.type_id=ft.id','left',false)
+            ->where(['fa.session_id'=>(int)$exam['session_id'],'e.branch_id'=>$branchId,'e.session_id'=>(int)$exam['session_id'],'e.class_id'=>$classId,'e.section_id'=>$sectionId])->where_in('ft.id',$required)
+            ->group_by(['fa.id','fa.student_id','ft.id','ft.name'])->get()->result_array();
+        $blocked=[];foreach($rows as $row){$balance=(float)$row['required_amount']-(float)$row['paid_amount'];if($balance>0.009)$blocked[(int)$row['enroll_id']][]=['name'=>$row['fee_name'],'balance'=>$balance];}return $blocked;
+    }
+
     public function assignedSubjects($examId, $classId, $sectionId = 0)
     {
         $exam = $this->exam($examId); if (!$exam) return [];
@@ -306,8 +348,9 @@ class Weighted_exam_model extends CI_Model
         if(!$this->canAccessClassSection($examId,$classId,$sectionId))throw new RuntimeException('This class and section are not assigned to the examination or are outside your access.');
         $exam=$this->exam($examId);$students=$this->students($examId,$classId,$sectionId);if($enrollId)$students=array_values(array_filter($students,function($s)use($enrollId){return(int)$s['enroll_id']===(int)$enrollId;}));
         if(!$students)throw new RuntimeException('No matching students were found.');
-        $workingDays=$this->workingDays($classId,$sectionId,$exam['session_id']);$processed=[];$incomplete=[];$this->db->trans_begin();
+        $workingDays=$this->workingDays($classId,$sectionId,$exam['session_id']);$blocked=$this->resultFeeBlockedEnrollments($this->branchId(),$examId,$classId,$sectionId);$processed=[];$incomplete=[];$this->db->trans_begin();
         try{foreach($students as $student){
+            if(isset($blocked[(int)$student['enroll_id']])){$feeErrors=[];foreach($blocked[(int)$student['enroll_id']] as $fee)$feeErrors[]=['subject'=>'Fee: '.$fee['name'],'status'=>'fee_due','message'=>'Outstanding balance '.number_format($fee['balance'],2)];$incomplete[]=['student'=>$student,'errors'=>$feeErrors];continue;}
             $calc=$this->calculateIndividualEnrollment($examId,$student['enroll_id'],$component);$calc['student']=$student;
             if(!$calc['overall']['complete']){$incomplete[]=['student'=>$student,'errors'=>$calc['overall']['errors']];continue;}
             if(!$calc['grade']){$incomplete[]=['student'=>$student,'errors'=>[['subject'=>'Overall','status'=>'no_grade','message'=>'No grade rule matches '.$calc['overall']['display_percentage'].'%']]];continue;}
@@ -345,8 +388,8 @@ class Weighted_exam_model extends CI_Model
     public function setIndividualPublication($examId,$classId,$sectionId,$component,$publish,$enrollId=0)
     {
         if(!$this->canAccessClassSection($examId,$classId,$sectionId))throw new RuntimeException('This selection is outside your access.');
-        $rows=$this->individualRows($examId,$classId,$sectionId,$component,$enrollId);$changed=0;$this->db->trans_start();
-        foreach($rows as $row){$result=$row['result'];if(!$result)continue;$new=$publish?'published':'draft';if($result['publication_status']===$new)continue;$this->db->where('id',$result['id'])->update('weighted_exam_individual_results',['publication_status'=>$new,'published_by'=>$publish?get_loggedin_user_id():null,'published_at'=>$publish?date('Y-m-d H:i:s'):null]);$this->db->insert('weighted_exam_individual_result_audit',['result_id'=>$result['id'],'old_status'=>$result['publication_status'],'new_status'=>$new,'changed_by'=>get_loggedin_user_id()]);$changed++;}
+        $rows=$this->individualRows($examId,$classId,$sectionId,$component,$enrollId);$blocked=$publish?$this->resultFeeBlockedEnrollments($this->branchId(),$examId,$classId,$sectionId):[];$changed=0;$this->db->trans_start();
+        foreach($rows as $row){$result=$row['result'];if(!$result||($publish&&isset($blocked[(int)$row['student']['enroll_id']])))continue;$new=$publish?'published':'draft';if($result['publication_status']===$new)continue;$this->db->where('id',$result['id'])->update('weighted_exam_individual_results',['publication_status'=>$new,'published_by'=>$publish?get_loggedin_user_id():null,'published_at'=>$publish?date('Y-m-d H:i:s'):null]);$this->db->insert('weighted_exam_individual_result_audit',['result_id'=>$result['id'],'old_status'=>$result['publication_status'],'new_status'=>$new,'changed_by'=>get_loggedin_user_id()]);$changed++;}
         $this->db->trans_complete();if(!$this->db->trans_status())throw new RuntimeException('Unable to update publication status.');return $changed;
     }
 

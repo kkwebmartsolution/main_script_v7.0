@@ -564,20 +564,23 @@ class Home extends Frontend_Controller
 
     public function weighted_exam_lookup()
     {
+        $this->load->model('weighted_exam_model');
         $branchID=(int)$this->home_model->getDefaultBranch();$examID=(int)$this->input->post('exam_id');$classID=(int)$this->input->post('class_id');$sectionID=(int)$this->input->post('section_id');$component=(string)$this->input->post('component');$studentQuery=trim((string)$this->input->post('student'));$action=(string)$this->input->post('action');
         if(!in_array($component,['unit1','unit2','half_yearly','annual'],true)||$examID<1||$classID<1||$sectionID<1){$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'Exam, class, section aur result type select karein.']));return;}
         $exam=$this->db->where(['id'=>$examID,'branch_id'=>$branchID])->where_in('status',['active','finalized','published'])->get('weighted_exams')->row_array();
         $assigned=$this->db->where(['exam_id'=>$examID,'class_id'=>$classID,'section_id'=>$sectionID])->count_all_results('weighted_exam_classes');
         if(!$exam||!$assigned){$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'Is selection ke liye published result nahi mila.']));return;}
         if($action==='students'){
+            $blocked=$this->weighted_exam_model->resultFeeBlockedEnrollments($branchID,$examID,$classID,$sectionID);
             $offset=max(0,(int)$this->input->post('offset'));$this->db->select('e.id enroll_id,e.roll,s.register_no,s.first_name,s.last_name')->from('enroll e')->join('student s','s.id=e.student_id')->where(['e.branch_id'=>$branchID,'e.session_id'=>$exam['session_id'],'e.class_id'=>$classID,'e.section_id'=>$sectionID,'s.active'=>1]);
             if($studentQuery!=='')$this->db->group_start()->like('s.first_name',$studentQuery)->or_like('s.last_name',$studentQuery)->or_like('s.register_no',$studentQuery)->or_like('e.roll',$studentQuery)->group_end();
             $students=$this->db->order_by('e.roll','ASC')->order_by('s.first_name','ASC')->limit(11,$offset)->get()->result_array();$hasMore=count($students)>10;if($hasMore)array_pop($students);$html='';
-            foreach($students as $student){$name=trim($student['first_name'].' '.$student['last_name']);$html.='<button type="button" class="weighted-student-option" data-enroll="'.(int)$student['enroll_id'].'"><span class="weighted-student-avatar"><i class="fas fa-user"></i></span><span class="weighted-student-main"><span class="weighted-student-name">'.html_escape($name).'</span><span class="weighted-student-details">Roll '.html_escape($student['roll']).' · '.html_escape($student['register_no']).'</span></span><i class="fas fa-chevron-right weighted-student-arrow"></i></button>';}
+            foreach($students as $student){$name=trim($student['first_name'].' '.$student['last_name']);$locked=isset($blocked[(int)$student['enroll_id']]);$html.='<button type="button" class="weighted-student-option" data-enroll="'.(int)$student['enroll_id'].'"'.($locked?' disabled aria-disabled="true" title="Result unavailable"':'').'><span class="weighted-student-avatar"><i class="fas '.($locked?'fa-lock':'fa-user').'" ></i></span><span class="weighted-student-main"><span class="weighted-student-name">'.html_escape($name).'</span><span class="weighted-student-details">Roll '.html_escape($student['roll']).' · '.html_escape($student['register_no']).'</span></span>'.($locked?'<span class="weighted-student-locked">Result unavailable</span>':'<i class="fas fa-chevron-right weighted-student-arrow"></i>').'</button>';}
             $this->output->set_content_type('application/json')->set_output(json_encode(['status'=>1,'html'=>$html,'has_more'=>$hasMore,'next_offset'=>$offset+count($students),'message'=>$html?'':'Is class aur section mein koi student nahi mila.']));return;
         }
         if($action==='result'){
             $enrollID=(int)$this->input->post('enroll_id');
+            $blocked=$this->weighted_exam_model->resultFeeBlockedEnrollments($branchID,$examID,$classID,$sectionID);if(isset($blocked[$enrollID])){$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'This result is currently unavailable. Please contact the school office.','html'=>'']));return;}
             $row=$this->db->select('r.enroll_id,r.snapshot,r.overall_percentage,r.result_label,r.result_status,r.class_position,r.working_days,e.roll,s.register_no,s.first_name,s.last_name')->from('weighted_exam_individual_results r')->join('enroll e','e.id=r.enroll_id')->join('student s','s.id=e.student_id')->where(['r.exam_id'=>$examID,'r.enroll_id'=>$enrollID,'r.component'=>$component,'r.publication_status'=>'published','e.branch_id'=>$branchID,'e.session_id'=>$exam['session_id'],'e.class_id'=>$classID,'e.section_id'=>$sectionID,'s.active'=>1])->get()->row_array();
             $html=$row?$this->weightedPublicResultHtml($row,$exam,$component):'';$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>$html?1:0,'message'=>$html?'':'Is student ke liye result abhi publish nahi hua hai.','html'=>$html]));return;
         }
@@ -595,6 +598,7 @@ class Home extends Frontend_Controller
     {
         $branchID=(int)$this->home_model->getDefaultBranch();$examId=(int)$examId;$enrollId=(int)$enrollId;
         if(!in_array($component,['unit1','unit2','half_yearly','annual'],true))show_404();
+        $this->load->model('weighted_exam_model');$enrollment=$this->db->where(['id'=>$enrollId,'branch_id'=>$branchID])->get('enroll')->row_array();if(!$enrollment)show_404();$blocked=$this->weighted_exam_model->resultFeeBlockedEnrollments($branchID,$examId,$enrollment['class_id'],$enrollment['section_id']);if(isset($blocked[$enrollId]))show_404();
         $result=$this->db->select('r.*')->from('weighted_exam_individual_results r')->join('weighted_exams we','we.id=r.exam_id')->join('enroll e','e.id=r.enroll_id')->where(['r.exam_id'=>$examId,'r.enroll_id'=>$enrollId,'r.component'=>$component,'r.publication_status'=>'published','we.branch_id'=>$branchID,'e.branch_id'=>$branchID])->get()->row_array();
         if(!$result)show_404();
         $student=$this->db->select("e.*,s.register_no,CONCAT_WS(' ',s.first_name,s.last_name) student_name,COALESCE(NULLIF(p.father_name,''),p.name,'') guardian_name,c.name class_name,se.name section_name,b.name branch_name,b.school_name,b.address,b.city,b.state,b.email,b.mobileno,b.institution_code,sy.school_year")

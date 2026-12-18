@@ -93,6 +93,21 @@ CREATE TABLE IF NOT EXISTS `weighted_exam_grade_rules` (
   UNIQUE KEY `uq_wegr` (`branch_id`,`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+CREATE TABLE IF NOT EXISTS `weighted_exam_result_fee_requirements` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `branch_id` int(11) NOT NULL,
+  `exam_id` int(11) NOT NULL,
+  `class_id` int(11) NOT NULL,
+  `section_id` int(11) NOT NULL,
+  `fee_type_id` int(11) NOT NULL,
+  `created_by` int(11) NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_weighted_exam_fee_requirement` (`exam_id`,`class_id`,`section_id`,`fee_type_id`),
+  KEY `idx_wefr_branch_exam_class_section` (`branch_id`,`exam_id`,`class_id`,`section_id`),
+  KEY `idx_wefr_fee_type` (`fee_type_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 INSERT INTO `permission_modules` (`name`,`prefix`,`system`,`sorted`,`in_module`)
 SELECT 'Weighted Based Exam','weighted_exam',1,9,1 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `permission_modules` WHERE `prefix`='weighted_exam');
