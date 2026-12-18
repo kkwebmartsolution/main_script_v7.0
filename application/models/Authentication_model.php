@@ -18,6 +18,27 @@ class Authentication_model extends MY_Model
         $this->db->where('username', $username);
         $this->db->limit(1);
         $query = $this->db->get();
+        // Phone numbers are stored with the user profile, not in login_credential.
+        // Keep username lookup first so existing usernames (including numeric ones)
+        // continue to work exactly as before.
+        if ($query->num_rows() == 0) {
+            $phone = trim($username);
+            $sql = "SELECT lc.* FROM login_credential lc
+                    INNER JOIN (
+                        SELECT id AS user_id, 6 AS role, mobileno FROM parent
+                        UNION ALL
+                        SELECT id AS user_id, 7 AS role, mobileno FROM student
+                        UNION ALL
+                        SELECT id AS user_id, 0 AS role, mobileno FROM staff
+                    ) profile ON profile.user_id = lc.user_id
+                        AND (profile.role = lc.role OR (profile.role = 0 AND lc.role NOT IN (6, 7)))
+                    WHERE profile.mobileno = ?
+                    LIMIT 2";
+            $query = $this->db->query($sql, array($phone));
+            if ($query->num_rows() != 1) {
+                return false;
+            }
+        }
         if ($query->num_rows() == 1) {
             $verify_password = $this->app_lib->verify_password($password, $query->row()->password);
             if ($verify_password) {
@@ -81,6 +102,34 @@ class Authentication_model extends MY_Model
             }
         }
         return false;
+    }
+
+    public function getCredentialByMobile($mobile)
+    {
+        $mobile = preg_replace('/[^0-9]/', '', (string) $mobile);
+        if (strlen($mobile) === 12 && substr($mobile, 0, 2) === '91') {
+            $mobile = substr($mobile, 2);
+        } elseif (strlen($mobile) === 11 && substr($mobile, 0, 1) === '0') {
+            $mobile = substr($mobile, 1);
+        }
+        if (!preg_match('/^[6-9][0-9]{9}$/', $mobile)) {
+            return false;
+        }
+        $variants = array($mobile, '+91' . $mobile, '91' . $mobile, '0' . $mobile);
+        $placeholders = implode(',', array_fill(0, count($variants), '?'));
+        $sql = "SELECT lc.* FROM login_credential lc
+                INNER JOIN (
+                    SELECT id AS user_id, 6 AS role, mobileno FROM parent
+                    UNION ALL
+                    SELECT id AS user_id, 7 AS role, mobileno FROM student
+                    UNION ALL
+                    SELECT id AS user_id, 0 AS role, mobileno FROM staff
+                ) profile ON profile.user_id = lc.user_id
+                    AND (profile.role = lc.role OR (profile.role = 0 AND lc.role NOT IN (6, 7)))
+                WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(profile.mobileno, '+', ''), '-', ''), ' ', ''), '(', ''), ')', ''), '.', '') IN ($placeholders)
+                LIMIT 2";
+        $query = $this->db->query($sql, $variants);
+        return $query->num_rows() === 1 ? $query->row() : false;
     }
 
     public function urlaliasToBranch($url_alias)

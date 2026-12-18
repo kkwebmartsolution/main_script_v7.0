@@ -24,6 +24,7 @@ class Dashboard extends Dashboard_Controller
     {
 
         if (is_student_loggedin() || is_parent_loggedin()) {
+            $this->load->model('fees_model');
             $studentID = 0;
             if (is_student_loggedin()) {
                 $this->data['title'] = translate('welcome_to') . " " . $this->session->userdata('name');

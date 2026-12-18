@@ -1,4 +1,14 @@
-<section class="panel">
+<?php
+$mobile_page_title = translate('attendance');
+$mobile_active_page = 'attendance';
+$mobile_left_icon = 'fa-house';
+$mobile_left_label = 'Dashboard';
+$mobile_right_href = base_url('dashboard');
+$mobile_right_label = 'Back to dashboard';
+$mobile_right_icon = 'fa-arrow-left';
+$this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $mobile_page_title, 'mobile_active_page' => $mobile_active_page, 'mobile_left_icon' => $mobile_left_icon, 'mobile_left_label' => $mobile_left_label, 'mobile_right_href' => $mobile_right_href, 'mobile_right_label' => $mobile_right_label, 'mobile_right_icon' => $mobile_right_icon, 'mobile_hide_bottom_nav' => true));
+?>
+<section class="panel student-attendance-filter">
 	<?php echo form_open($this->uri->uri_string(), array('class' => 'validate')); ?>
 	<header class="panel-heading">
 		<h4 class="panel-title"><?=translate('select_ground')?></h4>
@@ -27,7 +37,7 @@
 </section>
 
 <?php if (isset($student)) { ?>
-<section class="panel appear-animation" data-appear-animation="<?=$global_config['animations'] ?>" data-appear-animation-delay="100">
+<section class="panel appear-animation student-attendance-report" data-appear-animation="<?=$global_config['animations'] ?>" data-appear-animation-delay="100">
 	<header class="panel-heading">
 		<h4 class="panel-title"><i class="fas fa-users"></i> <?=translate('attendance_report')?></h4>
 	</header>
@@ -139,9 +149,82 @@ $atten = $this->userrole_model->get_attendance_by_date($student['enroll_id'], $d
 							</tr>
 						</tbody>
 					</table>
+					<div class="student-attendance-mobile-view"></div>
 				</div>
 			</div>
 		
 	</div>
 </section>
 <?php } ?>
+<style>
+@media(max-width:767px){
+	.student-attendance-filter,.student-attendance-report{margin:14px 12px!important;border:0!important;border-radius:17px;background:#fff;box-shadow:0 5px 16px rgba(36,45,69,.055)}
+	.student-attendance-filter>.panel-heading,.student-attendance-report>.panel-heading{padding:14px 16px;border:0;border-radius:17px 17px 0 0;background:#fff}
+	.student-attendance-filter .panel-body,.student-attendance-report .panel-body{padding:14px}
+	.student-attendance-filter .row{margin:0}
+	.student-attendance-filter [class*="col-md-"]{float:none;width:100%;margin:0;padding:0}
+	.student-attendance-filter .form-group{margin:0}
+	.student-attendance-filter .form-control{height:46px;border-radius:11px;font-size:14px}
+	.student-attendance-filter .input-group-addon{border-radius:0 11px 11px 0}
+	.student-attendance-filter .panel-footer{padding:0 14px 14px;border:0;background:#fff}
+	.student-attendance-filter .panel-footer .row{margin:0}
+	.student-attendance-filter .panel-footer [class*="col-md-"]{float:none;width:100%;margin:0;padding:0}
+	.student-attendance-filter .panel-footer button{min-height:46px;border:0;border-radius:11px;background:#1768bd;color:#fff;font-weight:700}
+	.student-attendance-report .row.mt-sm{display:none}
+	.student-attendance-report .export_title{margin:0 0 12px;color:#30394a;font-size:14px;font-weight:700}
+	.student-attendance-report table.table-export{display:none!important}
+	.student-attendance-mobile-view{display:block}
+	.student-attendance-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 15px}
+	.student-attendance-summary-card{display:flex;min-width:0;flex-direction:column;gap:4px;padding:11px 8px;border:1px solid #edf0f4;border-radius:13px;background:#f7f9fc;text-align:center}
+	.student-attendance-summary-card span{color:#8490a0;font-size:10px}
+	.student-attendance-summary-card strong{color:#283448;font-size:17px}
+	.student-attendance-day-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+	.student-attendance-day{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid #edf0f4;border-radius:12px;background:#fff}
+	.student-attendance-date{color:#596579;font-size:11px;font-weight:700}
+	.student-attendance-status{display:inline-flex;align-items:center;gap:5px;padding:5px 7px;border-radius:9px;background:#f3f5f8;color:#778295;font-size:10px;font-weight:700;white-space:nowrap}
+	.student-attendance-status.is-present{background:#eaf7ef;color:#27834a}
+	.student-attendance-status.is-absent{background:#fff0f0;color:#c3484d}
+	.student-attendance-status.is-late{background:#eaf4ff;color:#3277b7}
+	.student-attendance-status.is-holiday{background:#f1effb;color:#695c9a}
+	.student-attendance-status.is-weekend{background:#eef8ef;color:#49864e}
+}
+</style>
+<script>
+$(function () {
+	if (!window.matchMedia('(max-width: 767px)').matches) return;
+	var report = $('.student-attendance-report');
+	var table = report.find('table.table-export').first();
+	if (!table.length) return;
+	var headers = table.find('thead th');
+	var row = table.find('tbody tr').first();
+	var cells = row.children('td');
+	if (!cells.length) return;
+	var dayCount = Math.max(0, headers.length - 7);
+	var summary = $('<div class="student-attendance-summary"></div>');
+	var summaryLabels = ['Attendance', 'Weekends', 'Present', 'Absent', 'Late', 'Half day'];
+	for (var summaryIndex = 0; summaryIndex < 6; summaryIndex++) {
+		var cell = cells.eq(cells.length - 6 + summaryIndex);
+		var value = cell.text().trim() || '-';
+		summary.append($('<div class="student-attendance-summary-card"><span></span><strong></strong></div>').find('span').text(summaryLabels[summaryIndex]).end().find('strong').text(value).end());
+	}
+	var dayList = $('<div class="student-attendance-day-list"></div>');
+	for (var dayIndex = 1; dayIndex <= dayCount; dayIndex++) {
+		var dayCell = cells.eq(dayIndex);
+		var icon = dayCell.find('i').first();
+		var status = 'No record';
+		var statusClass = '';
+		var iconClass = 'far fa-minus-circle';
+		if (icon.hasClass('fa-check-circle')) { status = 'Present'; statusClass = 'is-present'; iconClass = 'far fa-check-circle'; }
+		else if (icon.hasClass('fa-times-circle')) { status = 'Absent'; statusClass = 'is-absent'; iconClass = 'far fa-times-circle'; }
+		else if (icon.hasClass('fa-clock')) { status = 'Late'; statusClass = 'is-late'; iconClass = 'far fa-clock'; }
+		else if (icon.hasClass('fa-hospital-symbol')) { status = 'Holiday'; statusClass = 'is-holiday'; iconClass = 'fas fa-hospital-symbol'; }
+		else if (icon.hasClass('fa-star-half-alt')) { status = 'Half day'; statusClass = 'is-late'; iconClass = 'fas fa-star-half-alt'; }
+		else if (dayCell.text().trim() === 'W') { status = 'Weekend'; statusClass = 'is-weekend'; iconClass = 'fas fa-mug-hot'; }
+		var dateLabel = headers.eq(dayIndex).text().trim().replace(/\s+/g, ' ');
+		dayList.append('<div class="student-attendance-day"><span class="student-attendance-date"></span><span class="student-attendance-status ' + statusClass + '"><i class="' + iconClass + '"></i><span></span></span></div>');
+		dayList.children().last().find('.student-attendance-date').text(dateLabel);
+		dayList.children().last().find('.student-attendance-status span').text(status);
+	}
+	report.find('.student-attendance-mobile-view').empty().append(summary, dayList);
+});
+</script>

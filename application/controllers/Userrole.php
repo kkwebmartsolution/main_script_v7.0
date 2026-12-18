@@ -279,6 +279,7 @@ class Userrole extends User_Controller
     public function attendance()
     {
         $this->load->model('attendance_model');
+        $this->data['headerelements'] = array('css' => array('css/student-portal-mobile.css?v=20261219-attendance'));
         if ($this->input->post('submit') == 'search') {
             $this->data['month'] = date('m', strtotime($this->input->post('timestamp')));
             $this->data['year'] = date('Y', strtotime($this->input->post('timestamp')));
@@ -544,6 +545,51 @@ class Userrole extends User_Controller
     public function report_card()
     {
         $this->data['stu'] = $this->userrole_model->getStudentDetails();
+        $stu = $this->data['stu'];
+        $this->load->model('weighted_exam_model');
+        $this->data['weighted_exams_for_student'] = [];
+        $this->data['weighted_selected_exam'] = (int)$this->input->post('weighted_exam_id');
+        $this->data['weighted_selected_component'] = (string)$this->input->post('weighted_component');
+        $this->data['weighted_selected_result'] = null;
+        $this->data['weighted_result_message'] = '';
+        if (!empty($stu['enroll_id']) && !empty($stu['branch_id'])) {
+            $this->data['weighted_exams_for_student'] = $this->db->select('we.id,we.name,we.status,we.publication_date')
+                ->from('weighted_exams we')
+                ->join('weighted_exam_classes wec', 'wec.exam_id = we.id AND wec.class_id = ' . (int)$stu['class_id'] . ' AND wec.section_id = ' . (int)$stu['section_id'], 'inner', false)
+                ->where('we.branch_id', (int)$stu['branch_id'])
+                ->where('we.session_id', (int)get_session_id())
+                ->where_in('we.status', ['active', 'finalized', 'published'])
+                ->order_by('we.id', 'DESC')->get()->result_array();
+            if ($this->input->method(true) === 'POST' && $this->data['weighted_selected_exam'] > 0 && in_array($this->data['weighted_selected_component'], ['unit1', 'unit2', 'half_yearly', 'annual', 'final_weighted'], true)) {
+                $selectedExam = null;
+                foreach ($this->data['weighted_exams_for_student'] as $examOption) if ((int)$examOption['id'] === $this->data['weighted_selected_exam']) $selectedExam = $examOption;
+                if (!$selectedExam) {
+                    $this->data['weighted_result_message'] = 'Selected exam is not available for your class.';
+                } else {
+                    $blocked = $this->weighted_exam_model->resultFeeBlockedEnrollments((int)$stu['branch_id'], $this->data['weighted_selected_exam'], (int)$stu['class_id'], (int)$stu['section_id']);
+                    if (isset($blocked[(int)$stu['enroll_id']])) {
+                        $this->data['weighted_result_message'] = 'Result is unavailable because required fees are pending. Please contact the school office.';
+                    } elseif ($this->data['weighted_selected_component'] === 'final_weighted') {
+                        if ($selectedExam['status'] !== 'published') {
+                            $this->data['weighted_result_message'] = 'Final weighted result has not been published yet.';
+                        } else {
+                            $weightedRow = $this->db->select('wer.overall_percentage,wer.result_label,wer.result_status,wer.class_position,wer.working_days,wer.remarks,wer.snapshot,we.name AS exam_name')
+                                ->from('weighted_exam_results wer')->join('weighted_exams we', 'we.id=wer.exam_id')
+                                ->where(['wer.exam_id'=>$this->data['weighted_selected_exam'],'wer.enroll_id'=>(int)$stu['enroll_id'],'we.branch_id'=>(int)$stu['branch_id'],'we.status'=>'published'])->get()->row_array();
+                            if ($weightedRow) { $weightedRow['data'] = json_decode($weightedRow['snapshot'], true); $this->data['weighted_selected_result'] = ['kind'=>'final'] + $weightedRow; }
+                            else $this->data['weighted_result_message'] = 'Final weighted result has not been published yet.';
+                        }
+                    } else {
+                        $individualRow = $this->db->select('r.overall_percentage,r.total_obtained_marks,r.total_full_marks,r.result_label,r.result_status,r.class_position,r.working_days,r.snapshot,we.name AS exam_name')
+                            ->from('weighted_exam_individual_results r')->join('weighted_exams we','we.id=r.exam_id')
+                            ->where(['r.exam_id'=>$this->data['weighted_selected_exam'],'r.enroll_id'=>(int)$stu['enroll_id'],'r.component'=>$this->data['weighted_selected_component'],'r.publication_status'=>'published','we.branch_id'=>(int)$stu['branch_id'],'we.session_id'=>(int)get_session_id()])->get()->row_array();
+                        if ($individualRow) { $individualRow['data'] = json_decode($individualRow['snapshot'], true); $this->data['weighted_selected_result'] = ['kind'=>'individual','component'=>$this->data['weighted_selected_component']] + $individualRow; }
+                        else $this->data['weighted_result_message'] = 'Result is not published for this exam yet.';
+                    }
+                }
+            }
+        }
+        $this->data['headerelements'] = array('css' => array('css/student-portal-mobile.css?v=20261219-results2'));
         $this->data['main_menu'] = 'exam';
         $this->data['title'] = translate('exam_master');
         $this->data['templateID'] = $this->app_lib->getSchoolConfig('', 'default_marksheet_temp')->default_marksheet_temp;
@@ -640,6 +686,7 @@ class Userrole extends User_Controller
         $this->data['title'] = translate('homework');
         $this->data['headerelements'] = array(
             'css' => array(
+                'css/student-portal-mobile.css?v=20261219-homework',
                 'vendor/bootstrap-fileupload/bootstrap-fileupload.min.css',
             ),
             'js' => array(

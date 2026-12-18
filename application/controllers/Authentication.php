@@ -162,26 +162,80 @@ class Authentication extends Authentication_Controller
         }
 
         if ($_POST) {
-            $config = array(
-                array(
-                    'field' => 'username',
-                    'label' => 'Email',
-                    'rules' => 'trim|required',
-                ),
-            );
-            $this->form_validation->set_rules($config);
-            if ($this->form_validation->run() !== false) {
-                $username = $this->input->post('username');
-                $res = $this->authentication_model->lose_password($username);
-                if ($res == true) {
-                    $this->session->set_flashdata('reset_res', 'true');
-                    redirect(base_url('authentication/forgot'));
+            $action = $this->input->post('action');
+            if ($action === 'send_otp') {
+                $mobile = trim((string) $this->input->post('mobile'));
+                $lastSent = (int) $this->session->userdata('password_reset_last_sent');
+                if ($lastSent && time() - $lastSent < 60) {
+                    $this->session->set_flashdata('reset_message', 'Please wait one minute before requesting another OTP.');
                 } else {
-                    $this->session->set_flashdata('reset_res', 'false');
-                    redirect(base_url('authentication/forgot'));
+                    $credential = $this->authentication_model->getCredentialByMobile($mobile);
+                    if ($credential) {
+                        $otp = (string) random_int(100000, 999999);
+                        $this->load->library('fast2sms_otp');
+                        $sent = $this->fast2sms_otp->send($mobile, $otp);
+                        if (!empty($sent['status'])) {
+                            $this->session->set_userdata('password_reset_otp', array(
+                                'credential_id' => (int) $credential->id,
+                                'otp_hash' => hash('sha256', $otp),
+                                'expires_at' => time() + 600,
+                                'attempts' => 0,
+                            ));
+                            $this->session->set_userdata('password_reset_last_sent', time());
+                            $this->session->unset_userdata('password_reset_verified');
+                            $this->session->set_flashdata('reset_message', 'OTP sent to your registered mobile number. It is valid for 10 minutes.');
+                        } else {
+                            $this->session->set_flashdata('reset_message', 'OTP could not be sent. Please check SMS settings and try again.');
+                        }
+                    } else {
+                        $this->session->set_flashdata('reset_message', 'No account was found for that mobile number, or the number is linked to more than one account.');
+                    }
+                }
+                redirect(base_url('authentication/forgot'));
+            } elseif ($action === 'verify_otp') {
+                $state = $this->session->userdata('password_reset_otp');
+                $otp = trim((string) $this->input->post('otp'));
+                if (empty($state) || time() > $state['expires_at']) {
+                    $this->session->unset_userdata('password_reset_otp');
+                    $this->session->set_flashdata('reset_message', 'OTP expired. Request a new OTP.');
+                } elseif (!preg_match('/^[0-9]{6}$/', $otp) || !hash_equals($state['otp_hash'], hash('sha256', $otp))) {
+                    $state['attempts']++;
+                    if ($state['attempts'] >= 5) {
+                        $this->session->unset_userdata('password_reset_otp');
+                        $this->session->set_flashdata('reset_message', 'Too many incorrect attempts. Request a new OTP.');
+                    } else {
+                        $this->session->set_userdata('password_reset_otp', $state);
+                        $this->session->set_flashdata('reset_message', 'Incorrect OTP. Please try again.');
+                    }
+                } else {
+                    $this->session->set_userdata('password_reset_verified', array(
+                        'credential_id' => (int) $state['credential_id'],
+                        'expires_at' => time() + 600,
+                    ));
+                    $this->session->unset_userdata('password_reset_otp');
+                    $this->session->set_flashdata('reset_message', 'Mobile number verified. Create your new password.');
+                }
+                redirect(base_url('authentication/forgot'));
+            } elseif ($action === 'update_password') {
+                $verified = $this->session->userdata('password_reset_verified');
+                if (empty($verified) || time() > $verified['expires_at']) {
+                    $this->session->unset_userdata('password_reset_verified');
+                    $this->session->set_flashdata('reset_message', 'Verification expired. Request and verify a new OTP.');
+                } else {
+                    $this->form_validation->set_rules('password', 'Password', 'trim|required|min_length[8]|matches[c_password]');
+                    $this->form_validation->set_rules('c_password', 'Confirm Password', 'trim|required');
+                    if ($this->form_validation->run() !== false) {
+                        $this->db->where('id', (int) $verified['credential_id']);
+                        $this->db->update('login_credential', array('password' => $this->app_lib->pass_hashed($this->input->post('password'))));
+                        $this->session->unset_userdata(array('password_reset_verified', 'password_reset_otp', 'password_reset_last_sent'));
+                        set_alert('success', 'Password updated successfully. Please log in.');
+                        redirect(base_url('authentication'));
+                    }
                 }
             }
         }
+        $this->data['password_reset_otp'] = $this->session->userdata('password_reset_otp');
+        $this->data['password_reset_verified'] = $this->session->userdata('password_reset_verified');
         $this->data['branch_id'] = $this->authentication_model->urlaliasToBranch($url_alias);
         $schoolDeatls = $this->authentication_model->getSchoolDeatls($url_alias);
         if (!empty($schoolDeatls) && is_object($schoolDeatls)) {

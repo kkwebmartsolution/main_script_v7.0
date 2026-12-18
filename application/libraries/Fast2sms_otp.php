@@ -20,7 +20,7 @@ class Fast2sms_otp
         if (!preg_match('/^[6-9][0-9]{9}$/', $mobile)) {
             return array('status' => false, 'message' => 'Please configure a valid Indian admin mobile number in School Settings.');
         }
-        $payload = array('mobile' => $mobile, 'otp_id' => $config['otp_id'], 'otp_expiry' => 5, 'otp_length' => 6, 'otp' => $otp);
+        $payload = array('mobile' => $mobile, 'otp_id' => $config['otp_id'], 'otp_expiry' => 10, 'otp_length' => 6, 'otp' => $otp);
         if (!empty($config['variables_values'])) {
             $payload['variables_values'] = $config['variables_values'];
         }
@@ -42,7 +42,7 @@ class Fast2sms_otp
             return array('status' => true);
         }
         // Never log credentials, the OTP, or the raw provider response.
-        log_message('error', 'Fee revert SMS failed: HTTP ' . $httpCode . ', cURL ' . $curlError);
+        log_message('error', 'Fast2SMS OTP send failed: HTTP ' . $httpCode . ', cURL ' . $curlError);
         return array('status' => false, 'message' => 'SMS OTP could not be sent (HTTP ' . $httpCode . '). Please check Fast2SMS balance, credentials and OTP template settings, then try again.');
     }
 }

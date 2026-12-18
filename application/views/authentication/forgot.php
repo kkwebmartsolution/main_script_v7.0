@@ -400,37 +400,55 @@
 		<div class="login-form-section">
 			<div class="login-form-header">
 				<h2><?php echo translate('password_restoration'); ?></h2>
-				<p>Enter your username or email address and we'll send you instructions to reset your password.</p>
+				<p>Verify your registered mobile number with an OTP, then create a new password.</p>
 			</div>
 
-			<?php 
-				if($this->session->flashdata('reset_res')){
-					if($this->session->flashdata('reset_res') == 'true'){
-						echo '<div class="alert alert-success mb-4" style="border-radius:10px; font-size:14px;"><i class="fas fa-check-circle me-1"></i> Password reset email sent successfully. Please check your inbox.</div>';
-					}elseif($this->session->flashdata('reset_res') == 'false'){
-						echo '<div class="alert alert-danger mb-4" style="border-radius:10px; font-size:14px;"><i class="fas fa-exclamation-triangle me-1"></i> You entered the wrong username or email address.</div>';
-					}
-				}
-			?>
+			<?php if ($message = $this->session->flashdata('reset_message')) { ?>
+				<div class="alert alert-info mb-4" style="border-radius:10px; font-size:14px;"><?php echo html_escape($message); ?></div>
+			<?php } ?>
 
-			<?php echo form_open($this->uri->uri_string()); ?>
-				<!-- Username Input -->
-				<div class="input-group-custom <?php if (form_error('username')) echo 'has-error'; ?>">
-					<label for="inputUsername"><?php echo translate('username'); ?> / Email *</label>
-					<div class="input-wrapper">
-						<i class="far fa-user input-icon-left"></i>
-						<input type="text" class="input-control-custom" id="inputUsername" name="username" value="<?=set_value('username')?>" placeholder="Enter your username or email" required autocomplete="off">
+			<?php if (empty($password_reset_verified)) { ?>
+				<?php if (empty($password_reset_otp)) { ?>
+					<?php echo form_open($this->uri->uri_string()); ?>
+						<div class="input-group-custom">
+							<label for="inputMobile">Registered mobile number *</label>
+							<div class="input-wrapper">
+								<i class="fas fa-mobile-alt input-icon-left"></i>
+								<input type="tel" class="input-control-custom" id="inputMobile" name="mobile" placeholder="Enter your registered mobile number" required autocomplete="tel">
+							</div>
+						</div>
+						<input type="hidden" name="action" value="send_otp">
+						<button type="submit" id="btn_submit" class="btn-login-submit"><i class="far fa-paper-plane"></i> Send OTP</button>
+					<?php echo form_close(); ?>
+				<?php } else { ?>
+					<?php echo form_open($this->uri->uri_string()); ?>
+						<div class="input-group-custom">
+							<label for="inputOtp">6 digit OTP *</label>
+							<div class="input-wrapper">
+								<i class="fas fa-key input-icon-left"></i>
+								<input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" class="input-control-custom" id="inputOtp" name="otp" placeholder="Enter the OTP sent to your phone" required autocomplete="one-time-code">
+							</div>
+						</div>
+						<input type="hidden" name="action" value="verify_otp">
+						<button type="submit" id="btn_submit" class="btn-login-submit"><i class="fas fa-check"></i> Verify OTP</button>
+					<?php echo form_close(); ?>
+				<?php } ?>
+			<?php } else { ?>
+				<?php echo form_open($this->uri->uri_string()); ?>
+					<div class="input-group-custom <?php if (form_error('password')) echo 'has-error'; ?>">
+						<label for="inputNewPassword">New password *</label>
+						<input type="password" class="input-control-custom" id="inputNewPassword" name="password" minlength="8" required autocomplete="new-password">
+						<?php if (form_error('password')) echo '<span class="text-danger small mt-1 d-block">' . form_error('password') . '</span>'; ?>
 					</div>
-					<?php if (form_error('username')) { ?>
-						<span class="text-danger small mt-1 d-block"><?php echo form_error('username'); ?></span>
-					<?php } ?>
-				</div>
-
-				<!-- Submit Button -->
-				<button type="submit" id="btn_submit" class="btn-login-submit">
-					<i class="far fa-paper-plane"></i> <?php echo translate('send_reset_link'); ?>
-				</button>
-			<?php echo form_close(); ?>
+					<div class="input-group-custom <?php if (form_error('c_password')) echo 'has-error'; ?>">
+						<label for="inputConfirmPassword">Confirm new password *</label>
+						<input type="password" class="input-control-custom" id="inputConfirmPassword" name="c_password" minlength="8" required autocomplete="new-password">
+						<?php if (form_error('c_password')) echo '<span class="text-danger small mt-1 d-block">' . form_error('c_password') . '</span>'; ?>
+					</div>
+					<input type="hidden" name="action" value="update_password">
+					<button type="submit" id="btn_submit" class="btn-login-submit"><i class="fas fa-lock"></i> Update Password</button>
+				<?php echo form_close(); ?>
+			<?php } ?>
 
 			<div class="text-center mt-3">
 				<a href="<?php echo base_url("{$this->authentication_model->getSegment(1)}authentication"); ?>" class="back-to-login-link">

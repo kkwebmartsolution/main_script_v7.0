@@ -462,12 +462,12 @@
 			</div>
 
 			<?php echo form_open($this->uri->uri_string()); ?>
-				<!-- Email / Username Input -->
+				<!-- Username / Email / Phone Input -->
 				<div class="input-group-custom <?php if (form_error('email')) echo 'has-error'; ?>">
-					<label for="inputEmail"><?php echo translate('username'); ?> / Email *</label>
+					<label for="inputEmail"><?php echo translate('username'); ?> / Email / Phone *</label>
 					<div class="input-wrapper">
-						<i class="far fa-envelope input-icon-left"></i>
-						<input type="text" class="input-control-custom" id="inputEmail" name="email" value="<?php echo set_value('email'); ?>" placeholder="Enter your username or email" required autocomplete="off">
+						<i class="fas fa-user input-icon-left"></i>
+						<input type="text" class="input-control-custom" id="inputEmail" name="email" value="<?php echo set_value('email'); ?>" placeholder="Enter your username, email or phone number" required autocomplete="username">
 					</div>
 					<?php if (form_error('email')) { ?>
 						<span class="text-danger small mt-1 d-block"><?php echo form_error('email'); ?></span>

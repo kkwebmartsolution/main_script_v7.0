@@ -1,0 +1,23 @@
+@media (max-width: 767px) {
+	body.student-portal-mobile-mode{background:#f8f6fc}
+	body.student-portal-mobile-mode .header,
+	body.student-portal-mobile-mode #sidebar-left{display:none!important}
+	body.student-portal-mobile-mode .inner-wrapper{padding-top:0!important}
+	body.student-portal-mobile-mode .content-body{min-height:100vh;margin-left:0!important;padding:0 0 76px!important;border:0!important}
+	body.student-portal-app-screen-mode{background:#f4f6fa!important}
+	body.student-portal-app-screen-mode .inner-wrapper,
+	body.student-portal-app-screen-mode .content-body{width:100%!important;max-width:none!important;margin:0!important;padding:0 0 16px!important}
+	body.student-portal-app-screen-mode .student-portal-mobile-header{position:fixed!important;top:0!important;right:0!important;left:0!important;width:100vw!important;max-width:none!important;min-height:64px;margin:0!important;padding:10px 16px;transform:none!important;border-radius:0!important}
+	body.student-portal-results-mode .student-results-page{padding-top:74px!important}
+	body.student-portal-app-screen-mode .student-portal-mobile-nav{display:none!important}
+	.student-portal-mobile-header{position:relative;z-index:2;display:flex;min-height:68px;align-items:center;gap:13px;padding:12px 16px;background:#1768bd;color:#fff;box-shadow:0 3px 12px rgba(22,75,137,.18)}
+	.student-portal-mobile-header>a{display:grid;flex:0 0 38px;place-items:center;width:38px;height:38px;border-radius:12px;color:#fff;font-size:18px;text-decoration:none}
+	.student-portal-mobile-header>div{display:flex;min-width:0;flex:1;flex-direction:column;gap:2px}
+	.student-portal-mobile-header span{color:rgba(255,255,255,.72);font-size:9px;font-weight:800;letter-spacing:1px}
+	.student-portal-mobile-header strong{overflow:hidden;color:#fff;font-size:17px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+	.student-portal-mobile-nav{position:fixed;z-index:1000;right:0;bottom:0;left:0;display:grid;grid-template-columns:repeat(5,1fr);padding:8px 3px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #ececf1;background:rgba(255,255,255,.98);box-shadow:0 -5px 18px rgba(36,45,69,.07)}
+	.student-portal-mobile-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#8b93a2;font-size:9px;font-weight:600;text-decoration:none}
+	.student-portal-mobile-nav a i{font-size:17px}
+	.student-portal-mobile-nav a.is-active{color:#1768bd}
+	body.student-portal-app-screen-mode .student-attendance-filter{margin-top:74px!important}
+}
