@@ -20,6 +20,7 @@ class Feespayment extends Admin_Controller
         $this->load->model('feespayment_model');
         $this->load->model('userrole_model');
         $this->load->model('fees_model');
+        if ($this->router->fetch_method()==='ntt' || ($this->router->fetch_method()==='checkout' && $this->input->post('pay_via')==='ntt')) return;
         $this->load->library('paypal_payment');
         $this->load->library('stripe_payment');
         $this->load->library('razorpay_payment');
@@ -45,11 +46,8 @@ class Feespayment extends Admin_Controller
         }
         if ($_POST) {
             $payVia = $this->input->post('pay_via');
-            if ($payVia === 'ntt' && (!in_array(strtolower($_SERVER['HTTPS'] ?? ''),['on','1'],true) || !$this->session->userdata('ntt_nonce')
-                || $this->input->post('ntt_nonce') !== $this->session->userdata('ntt_nonce')
-                || !is_string($this->input->post('fees_type'))
-                || !preg_match('/^(?:[1-9]\d*\|[1-9]\d*|transport\|[1-9]\d*\|\d{1,2})$/D',$this->input->post('fees_type')))) {
-                echo json_encode(['status'=>'fail','error'=>['pay_via'=>'Open the invoice over HTTPS and try again.']]);
+            if ($payVia === 'ntt') {
+                $this->nttCheckout();
                 return;
             }
             $this->form_validation->set_rules('fees_type', translate('fees_type'), 'trim|required');
@@ -100,18 +98,6 @@ class Feespayment extends Admin_Controller
                     $params['transport_fee_details_id'] = NULL;
                 }
 
-                if ($payVia === 'ntt') {
-                    $this->session->unset_userdata('ntt_nonce');
-                    try {
-                        $this->load->model('ntt_model');
-                        $checkout=$this->ntt_model->start($stu,$params);
-                        $this->session->set_userdata('ntt_checkout',$checkout);
-                        $url=base_url('feespayment/ntt');
-                    } catch (Throwable $e) {
-                        echo json_encode(['status'=>'fail','error'=>['pay_via'=>'NTT DATA checkout unavailable. Reload your invoice or contact the school.']]);
-                        return;
-                    }
-                }
                 if ($payVia == 'paypal') {
                     $url = base_url("feespayment/paypal");
                     $this->session->set_userdata("params", $params);
@@ -210,10 +196,38 @@ class Feespayment extends Admin_Controller
         }
     }
 
+    private function nttCheckout()
+    {
+        $this->output->set_content_type('application/json');
+        try {
+            $this->load->model('ntt_model');
+            $stu=$this->userrole_model->getStudentDetails();
+            $nonce=$this->session->userdata('ntt_nonce');
+            Ntt_gateway::check($stu && $nonce && $this->input->post('ntt_nonce')===$nonce);
+            $params=['currency'=>$this->data['global_config']['currency'],'amount'=>$this->input->post('fee_amount')];
+            if ($this->input->post('items')!==null) {
+                $params['items']=$this->input->post('items');
+            } else {
+                $fee=$this->input->post('fees_type');
+                Ntt_gateway::check(is_string($fee) && preg_match('/^(?:[1-9][0-9]*[|][1-9][0-9]*|transport[|][1-9][0-9]*[|][0-9]{1,2})$/D',$fee));
+                [$a,$type]=explode('|',$fee);
+                $params+=['allocation_id'=>$a==='transport'?null:$a,'type_id'=>$type];
+            }
+            $this->session->unset_userdata('ntt_nonce');
+            $checkout=$this->ntt_model->start($stu,$params);
+            $this->session->set_userdata('ntt_checkout',$checkout);
+            $response=['status'=>'success','url'=>base_url('feespayment/ntt')];
+        } catch (Throwable $e) {
+            $response=['status'=>'fail','url'=>'','error'=>['pay_via'=>'Checkout unavailable. Reload the invoice and check your balance or contact the school.']];
+        }
+        $this->output->set_output(json_encode($response));
+    }
+
     public function ntt()
     {
+        $this->load->model('ntt_model');
         $checkout=$this->session->userdata('ntt_checkout');
-        if (!in_array(strtolower($_SERVER['HTTPS'] ?? ''),['on','1'],true) || !$checkout || !(is_student_loggedin() || is_parent_loggedin())) show_404();
+        if (!$checkout || !Ntt_model::allowedOrigin($checkout['environment']) || !(is_student_loggedin() || is_parent_loggedin())) show_404();
         $this->session->unset_userdata('ntt_checkout');
         $this->load->view('layout/ntt',$checkout);
     }

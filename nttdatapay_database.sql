@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS payment_transactions (
  FOREIGN KEY(branch_id) REFERENCES payment_gateway_settings(branch_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS payment_fee_items (
+ transaction_id BIGINT UNSIGNED NOT NULL, allocation_id INT NOT NULL, type_id INT NOT NULL,
+ amount DECIMAL(12,2) NOT NULL, fine DECIMAL(12,2) NOT NULL, receipt_id INT UNIQUE,
+ PRIMARY KEY(transaction_id,allocation_id,type_id),
+ FOREIGN KEY(transaction_id) REFERENCES payment_transactions(id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS payment_callbacks (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, transaction_id BIGINT UNSIGNED NULL,
  digest CHAR(64) NOT NULL, result VARCHAR(40) NOT NULL, received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

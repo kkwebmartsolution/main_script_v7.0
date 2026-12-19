@@ -1,8 +1,14 @@
 # NTT DATA payments for Ramom
 
+## Student invoice update
+
+Run `php scripts/ntt_setup.php` from the deployed project as the PHP service account after backing up the database. This reruns the additive installer including payment_fee_items, checks UAT configuration and lists configured branches. It preserves branch settings. On Linux the private UAT file defaults to /etc/ramom/ntt-schools-uat.json. Enable UAT for the intended branch in Payment Settings.
+
+On the invoice, select outstanding fees under Pay with NTT DATA on desktop or Pay Fees on mobile. The regular Online Pay form still supports partial payment of one fee. Each multi-fee checkout stores the per-fee allocation, amount including fine, fine and eventual receipt in payment_fee_items. Only verified production payments create receipts. Browser checkout over HTTP is limited to local loopback UAT. Callback and return endpoints still require HTTPS.
+
 ## Local status and installation
 
-The local MariaDB installation has the seven tables and the NTT DATA payment type. Checkout is off until an administrator enables a branch. This implementation covers regular and transport fees in the student and parent invoice. Admission, examination and SaaS billing use separate controllers and are unchanged.
+The installer adds eight tables and the NTT DATA payment type. Checkout is off on new installations until an administrator enables a branch. This implementation covers regular and transport fees in the student and parent invoice. Admission, examination and SaaS billing use separate controllers and are unchanged.
 
 1. Back up the target database. Use PHP 8.2 with cURL, OpenSSL, mysqli, a current CA bundle and transactional InnoDB accounting tables. Import [nttdatapay_database.sql](../nttdatapay_database.sql) into the same database as Ramom. Re-running the installation preserves existing rows. Use the same database and India time for web and CLI.
 2. Set the variables in [nttdatapay.env.example](../nttdatapay.env.example) in the web server and worker environment. Never put filled templates in htdocs. On this Windows development account, the UAT-only fallback is `%LOCALAPPDATA%\Ramom\ntt-uat.json` with the UAT prefix stripped from each name. It is used only when NTT_UAT_MID is absent. The current BASE_URL is local to XAMPP. Change it to the trusted HTTPS application root including any path prefix for staging. No trailing slash is required.

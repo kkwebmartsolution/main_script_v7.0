@@ -58,22 +58,49 @@ class Ntt_model extends CI_Model
         return $b;
     }
 
+    public static function allowedOrigin($environment)
+    {
+        if (in_array(strtolower($_SERVER['HTTPS'] ?? ''),['on','1'],true)) return true;
+        return $environment==='uat'
+            && in_array($_SERVER['REMOTE_ADDR'] ?? '',['127.0.0.1','::1'],true)
+            && preg_match('/^(localhost|127[.]0[.]0[.]1)(:[0-9]+)?$/iD',$_SERVER['HTTP_HOST'] ?? '');
+    }
+
     public function start($stu,$params)
     {
         $s = $this->db->get_where('payment_gateway_settings',['branch_id'=>$stu['branch_id'],'enabled'=>1])->row_array();
-        Ntt_gateway::check($s && $params['currency']==='INR');
+        Ntt_gateway::check($s && self::allowedOrigin($s['environment']) && $params['currency']==='INR');
         $g = new Ntt_gateway($s['environment']);
         $g->ready($stu['branch_id']);
         $options = $g->options();
         $t = ['environment'=>$s['environment'],'merchant_id'=>$g->mid,'branch_id'=>$s['branch_id'],
-            'allocation_id'=>(int)$params['allocation_id'],'type_id'=>(int)($params['type_id'] ?? $params['transport_fee_details_id']),
             'enroll_id'=>$stu['enroll_id'],'product'=>$s['product'],'created_at'=>date('Y-m-d H:i:s'),
             'merchant_ref'=>'F'.bin2hex(random_bytes(12))];
-        $b = $this->balance($t,true);
-        $principal = Ntt_gateway::money($params['amount']);
-        Ntt_gateway::check($principal>0 && $principal<=round($b['balance'],2));
-        $t['fine']=$b['due'];
-        $t['amount']=Ntt_gateway::money(number_format($principal+$t['fine'],2,'.',''));
+        $cart=isset($params['items']);
+        $items=$cart ? $params['items'] : [($params['allocation_id'] ?: 'transport').'|'.($params['type_id'] ?? $params['transport_fee_details_id'])];
+        Ntt_gateway::check(is_array($items) && count($items)>0 && count($items)<=100);
+        $lines=[];
+        $total=$fines=0;
+        foreach ($items as $item) {
+            Ntt_gateway::check(is_string($item) && preg_match('/^(?:[1-9][0-9]{0,9}[|][1-9][0-9]{0,9}|transport[|][1-9][0-9]{0,9}(?:[|][0-9]{1,2})?)$/D',$item));
+            [$allocation,$type]=explode('|',$item);
+            $key=$allocation.'|'.$type;
+            Ntt_gateway::check(!isset($lines[$key]));
+            $line=['allocation_id'=>(int)$allocation,'type_id'=>(int)$type];
+            $b=$this->balance($t+$line,true);
+            $principal=$cart ? round($b['balance'],2) : Ntt_gateway::money($params['amount']);
+            Ntt_gateway::check($principal>0 && $principal<=round($b['balance'],2));
+            $line['fine']=$b['due'];
+            $line['amount']=number_format($principal+$line['fine'],2,'.','');
+            $total+=(int)round($line['amount']*100);
+            $fines+=(int)round($line['fine']*100);
+            $lines[$key]=$line;
+        }
+        $t['fine']=number_format($fines/100,2,'.','');
+        $t['amount']=Ntt_gateway::money(number_format($total/100,2,'.',''));
+        if ($cart) Ntt_gateway::check(Ntt_gateway::money($params['amount'])===$t['amount']);
+        $t+=reset($lines);
+        if (count($lines)>1) $t['merchant_ref']='M'.substr($t['merchant_ref'],1);
         $email = $stu['student_email'];
         $mobile = preg_replace('/^(\+91|91)(?=\d{10}$)/','',trim((string)get_type_name_by_id('student',$stu['student_id'],'mobileno')));
         if ($s['environment']==='uat') {
@@ -81,8 +108,20 @@ class Ntt_model extends CI_Model
             $mobile='8989889800';
         }
         Ntt_gateway::check(filter_var($email,FILTER_VALIDATE_EMAIL) && preg_match('/^\d{10}$/D',$mobile));
-        Ntt_gateway::check($this->db->insert('payment_transactions',$t));
-        $t['id']=$this->db->insert_id();
+        Ntt_gateway::check($this->db->trans_begin());
+        try {
+            Ntt_gateway::check($this->db->insert('payment_transactions',$t));
+            $t['id']=$this->db->insert_id();
+            if (count($lines)>1) {
+                foreach ($lines as $line) {
+                    Ntt_gateway::check($this->db->insert('payment_fee_items',$line+['transaction_id'=>$t['id']]));
+                }
+            }
+            Ntt_gateway::check($this->db->trans_status() && $this->db->trans_commit());
+        } catch (Throwable $e) {
+            $this->db->trans_rollback();
+            throw $e;
+        }
         try {
             $token=$g->checkout($t,$email,$mobile);
             $this->logEvent($t,'AUTH','OTS0000');
@@ -96,9 +135,33 @@ class Ntt_model extends CI_Model
 
     private function postFee($t)
     {
-        $b=$this->balance($t,false);
+        if ($t['merchant_ref'][0]!=='M') {
+            $lines=[];
+        } else {
+            $lines=$this->db->order_by('allocation_id,type_id')->get_where('payment_fee_items',['transaction_id'=>$t['id']])->result_array();
+            Ntt_gateway::check(count($lines)>1);
+        }
+        $total=0;
+        foreach ($lines ?: [$t] as $line) {
+            $b=$this->balance($line+$t,false);
+            if (round($line['amount']-$line['fine'],2)>round($b['balance'],2)) return null;
+            $total+=(int)round($line['amount']*100);
+        }
+        Ntt_gateway::check($total===(int)round($t['amount']*100));
+        if (!$lines) return $this->postLine($t);
+        $first=null;
+        foreach ($lines as $line) {
+            $receipt=$this->postLine($line+$t);
+            $first=$first ?? $receipt;
+            Ntt_gateway::check($this->db->where(['transaction_id'=>$t['id'],'allocation_id'=>$line['allocation_id'],
+                'type_id'=>$line['type_id']])->update('payment_fee_items',['receipt_id'=>$receipt]));
+        }
+        return $first;
+    }
+
+    private function postLine($t)
+    {
         $principal=number_format($t['amount']-$t['fine'],2,'.','');
-        if ($principal>round($b['balance'],2)) return null;
         $method=$this->db->get_where('payment_types',['name'=>'NTT DATA','branch_id'=>0])->row();
         Ntt_gateway::check($method);
         $date=date('Y-m-d');

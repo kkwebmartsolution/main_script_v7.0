@@ -30,6 +30,30 @@ class Ntt_hook extends CI_Controller
         }
     }
 
+    public function setup()
+    {
+        if (PHP_SAPI!=='cli') show_404();
+        $sql=file_get_contents(FCPATH.'nttdatapay_database.sql');
+        if (!$sql) exit(1);
+        foreach (explode(';',$sql) as $statement) {
+            if (trim($statement)!=='' && !$this->db->query(trim($statement))) exit(1);
+        }
+        echo "NTT tables installed. Branch settings preserved.\n";
+        $this->load->model('ntt_model');
+        try {
+            $gateway=new Ntt_gateway('uat');
+            $gateway->ready(0);
+            echo "UAT configuration readable. Return URL ".$gateway->options()['returnUrl'].PHP_EOL;
+        } catch (Throwable $e) {
+            fwrite(STDERR,"UAT configuration unavailable for this CLI user. Check the private file and permissions.\n");
+            exit(1);
+        }
+        foreach ($this->db->get('payment_gateway_settings')->result() as $s) {
+            echo 'Branch '.$s->branch_id.' '.($s->enabled?$s->environment:'disabled').PHP_EOL;
+        }
+        echo "For unlisted branches enable UAT in School Settings > Payment Settings > NTT DATA payments.\n";
+    }
+
     public function reconcile()
     {
         if (!is_cli()) show_404();

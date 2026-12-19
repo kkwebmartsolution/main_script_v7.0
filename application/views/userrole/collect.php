@@ -2,6 +2,13 @@
 $currency_symbol = $global_config['currency_symbol'];
 $enroll_id = isset($basic['enroll_id']) ? $basic['enroll_id'] : 0;
 $allocations = $this->fees_model->getInvoiceDetails($enroll_id);
+$ntt = $this->db->table_exists('payment_gateway_settings') && !empty($basic['branch_id'])
+    ? $this->db->get_where('payment_gateway_settings',['branch_id'=>$basic['branch_id'],'enabled'=>1])->row() : null;
+$multiFee = $ntt && $this->db->table_exists('payment_fee_items');
+if ($ntt) {
+    $nonce = $this->session->userdata('ntt_nonce') ?: bin2hex(random_bytes(24));
+    $this->session->set_userdata('ntt_nonce',$nonce);
+}
 $extINTL = extension_loaded('intl') && class_exists('NumberFormatter');
 if ($extINTL == true) {
 	$spellout = new NumberFormatter("en", NumberFormatter::SPELLOUT);
@@ -14,7 +21,7 @@ if ($extINTL == true) {
 		<i class="fas fa-wallet"></i>
 	</div>
 <?php
-if (!empty($allocations) && is_array($allocations) && count($allocations)) {
+if (!empty($allocations) || !empty($transport_fees)) {
 	?>
 	<section class="panel">
 		<div class="tabs-custom">
@@ -26,6 +33,9 @@ if (!empty($allocations) && is_array($allocations) && count($allocations)) {
 				<li class="active">
 					<a href="#invoice" data-toggle="tab"><i class="far fa-credit-card"></i> <?=translate('invoice')?></a>
 				</li>
+                <?php if ($ntt && $invoice['status']!=='total'): ?>
+                <li><a href="#mobile_pay_fees" data-toggle="tab"><i class="fas fa-lock"></i> Pay with NTT DATA<?=$ntt->environment==='uat'?' (Test)':''?></a></li>
+                <?php endif ?>
 				<li>
 					<a href="#history" data-toggle="tab"><i class="fas fa-dollar-sign"></i> <?=translate('payment_history')?></a>
 				</li>
@@ -41,35 +51,35 @@ if (!empty($allocations) && is_array($allocations) && count($allocations)) {
 	<?php endif; ?>
 			</ul>
 			<div class="tab-content">
-				<div id="mobile_pay_fees" class="tab-pane student-mobile-pay-pane active">
+				<div id="mobile_pay_fees" class="tab-pane student-mobile-pay-pane">
 					<div class="student-mobile-fee-list">
 						<?php
 						$mobileOutstandingCount = 0;
 						foreach ($allocations as $mobileFee) {
 							$mobileFeeBalance = $this->fees_model->getBalance($mobileFee['allocation_id'], $mobileFee['fee_type_id']);
-							$mobileFine = abs($this->fees_model->feeFineCalculation($mobileFee['allocation_id'], $mobileFee['fee_type_id']) - $mobileFeeBalance['fine']);
+							$mobileFine = max(0, $this->fees_model->feeFineCalculation($mobileFee['allocation_id'], $mobileFee['fee_type_id']) - $mobileFeeBalance['fine']);
 							$mobileDue = max(0, (float) $mobileFeeBalance['balance'] + (float) $mobileFine);
-							if ($mobileDue <= 0) continue;
+							if ($mobileFeeBalance['balance'] <= 0) continue;
 							$mobileOutstandingCount++;
 						?>
 						<label class="student-mobile-fee-card">
 							<span class="student-mobile-fee-amount"><?=currencyFormat($mobileDue)?></span>
 							<span class="student-mobile-fee-info"><strong><?=html_escape($mobileFee['name'])?></strong><small>Group: <?=html_escape(get_type_name_by_id('fee_groups', $mobileFee['group_id']))?></small></span>
-							<input type="checkbox" class="student-mobile-fee-checkbox" value="<?=$mobileFee['allocation_id']?>|<?=$mobileFee['fee_type_id']?>" data-amount="<?=html_escape(number_format($mobileDue, 2, '.', ''))?>" aria-label="Select <?=html_escape($mobileFee['name'])?>">
+							<input type="<?=$multiFee?'checkbox':'radio'?>" name="ntt_selection" <?=$ntt?'':'disabled'?> class="student-mobile-fee-checkbox"  value="<?=$mobileFee['allocation_id']?>|<?=$mobileFee['fee_type_id']?>" data-amount="<?=html_escape(number_format($mobileDue, 2, '.', ''))?>" aria-label="Select <?=html_escape($mobileFee['name'])?>">
 						</label>
 						<?php } ?>
 						<?php if (!empty($transport_fees)) { foreach ($transport_fees as $mobileTransport) {
 							$mobileTransportBalance = $this->fees_model->getTransportBalance($mobileTransport->id);
-							$mobileTransportFine = abs($this->fees_model->transportFeeFineCalculation($mobileTransport->id) - $mobileTransportBalance['fine']);
+							$mobileTransportFine = max(0, $this->fees_model->transportFeeFineCalculation($mobileTransport->id) - $mobileTransportBalance['fine']);
 							$mobileTransportDue = max(0, (float) $mobileTransportBalance['balance'] + (float) $mobileTransportFine);
-							if ($mobileTransportDue <= 0) continue;
+							if ($mobileTransportBalance['balance'] <= 0) continue;
 							$mobileOutstandingCount++;
 							$mobileTransportMonth = $this->app_lib->getMonthslist($mobileTransport->month);
 						?>
 						<label class="student-mobile-fee-card">
 							<span class="student-mobile-fee-amount"><?=currencyFormat($mobileTransportDue)?></span>
 							<span class="student-mobile-fee-info"><strong><?=html_escape(translate('transport_fees') . ' - ' . $mobileTransportMonth)?></strong><small>Group: <?=html_escape(translate('transport_fees'))?></small></span>
-							<input type="checkbox" class="student-mobile-fee-checkbox" value="transport|<?=$mobileTransport->id?>|<?=$mobileTransport->month?>" data-amount="<?=html_escape(number_format($mobileTransportDue, 2, '.', ''))?>" aria-label="Select transport fee">
+							<input type="<?=$multiFee?'checkbox':'radio'?>" name="ntt_selection" <?=$ntt?'':'disabled'?> class="student-mobile-fee-checkbox"  value="transport|<?=$mobileTransport->id?>|<?=$mobileTransport->month?>" data-amount="<?=html_escape(number_format($mobileTransportDue, 2, '.', ''))?>" aria-label="Select transport fee">
 						</label>
 						<?php } } ?>
 						<?php if ($mobileOutstandingCount === 0) { ?>
@@ -77,7 +87,13 @@ if (!empty($allocations) && is_array($allocations) && count($allocations)) {
 						<?php } ?>
 					</div>
 					<div class="student-mobile-paybar">
+                        <?php if ($mobileOutstandingCount): ?>
+                        <?php if ($ntt): ?>
+                        <div class="text-center" role="status" id="ntt-status">NTT DATA <?=$ntt->environment==='uat'?'- UAT test only - No fee credit':''?></div>
 						<button type="button" class="student-mobile-pay-button" disabled data-currency-symbol="<?=html_escape($global_config['currency_symbol'])?>" data-currency="<?=html_escape($global_config['currency'])?>" data-format="<?=$global_config['currency_formats']?>" data-symbol-position="<?=$global_config['symbol_position']?>"><i class="fas fa-lock"></i> Pay Online <span class="student-mobile-selected-total"><?=currencyFormat(0)?></span></button>
+                        <?php else: ?>
+                        <div class="text-center">Online payments are currently unavailable for this school.</div>
+                        <?php endif; endif ?>
 					</div>
 				</div>
 				<div id="invoice" class="tab-pane <?=empty($this->session->flashdata('pay_tab')) ? 'active' : ''; ?>">
@@ -561,11 +577,7 @@ if (moduleIsEnabled('transport')) {
 						<div class="mb-xlg">
 						<?php echo form_open('feespayment/checkout', array('class' => 'form-horizontal frm-submit' )); ?>
                         <?php
-                        $ntt = $this->db->table_exists('payment_gateway_settings') ?
-                            $this->db->get_where('payment_gateway_settings',['branch_id'=>$basic['branch_id'],'enabled'=>1])->row() : null;
                         if ($ntt) {
-                            $nonce = $this->session->userdata('ntt_nonce') ?: bin2hex(random_bytes(24));
-                            $this->session->set_userdata('ntt_nonce',$nonce);
                             echo form_hidden('ntt_nonce',$nonce);
                         }
                         ?>
@@ -600,35 +612,35 @@ if (moduleIsEnabled('transport')) {
 		    						<?php
 										$payvia_list = array('' => translate('select_payment_method'));
                                         if ($ntt) $payvia_list['ntt'] = 'NTT DATA'.($ntt->environment==='uat'?' (UAT test only)':'');
-										if ($config['paypal_status'] == 1)
+										if (!empty($config['paypal_status']))
 											$payvia_list['paypal'] = 'Paypal';
-										if ($config['stripe_status'] == 1)
+										if (!empty($config['stripe_status']))
 											$payvia_list['stripe'] = 'Stripe';
-										if ($config['payumoney_status'] == 1)
+										if (!empty($config['payumoney_status']))
 											$payvia_list['payumoney'] = 'PayUmoney';
-										if ($config['paystack_status'] == 1)
+										if (!empty($config['paystack_status']))
 											$payvia_list['paystack'] = 'Paystack';
-										if ($config['razorpay_status'] == 1)
+										if (!empty($config['razorpay_status']))
 											$payvia_list['razorpay'] = 'Razorpay';
-										if ($config['sslcommerz_status'] == 1)
+										if (!empty($config['sslcommerz_status']))
 											$payvia_list['sslcommerz'] = 'SSLcommerz';
-										if ($config['jazzcash_status'] == 1)
+										if (!empty($config['jazzcash_status']))
 											$payvia_list['jazzcash'] = 'Jazzcash';
-										if ($config['midtrans_status'] == 1)
+										if (!empty($config['midtrans_status']))
 											$payvia_list['midtrans'] = 'Midtrans';
-										if ($config['flutterwave_status'] == 1)
+										if (!empty($config['flutterwave_status']))
 											$payvia_list['flutterwave'] = 'Flutter Wave';
-	                                    if ($config['paytm_status'] == 1)
+	                                    if (!empty($config['paytm_status']))
 	                                        $payvia_list['paytm'] = 'Paytm';
-	                                    if ($config['toyyibpay_status'] == 1)
+	                                    if (!empty($config['toyyibpay_status']))
 	                                        $payvia_list['toyyibpay'] = 'toyyibPay';
-	                                    if ($config['payhere_status'] == 1)
+	                                    if (!empty($config['payhere_status']))
 	                                        $payvia_list['payhere'] = 'Payhere';
-	                                    if ($config['nepalste_status'] == 1)
+	                                    if (!empty($config['nepalste_status']))
 	                                        $payvia_list['nepalste'] = 'Nepalste';
-	                                    if ($config['bkash_status'] == 1)
+	                                    if (!empty($config['bkash_status']))
 	                                        $payvia_list['bkash'] = 'bKash';
-	                                    if ($config['cashfree_status'] == 1)
+	                                    if (!empty($config['cashfree_status']))
 	                                        $payvia_list['cashfree'] = 'Cashfree';
 		    							echo form_dropdown("pay_via", $payvia_list, set_value('pay_via'), "class='form-control' data-plugin-selectTwo data-width='100%' id='pay_via'
 		    							data-minimum-results-for-search='Infinity' ");
@@ -908,6 +920,16 @@ if (moduleIsEnabled('transport')) {
 <?php } ?>
 <style>
 .student-fees-mobile-header,.student-mobile-fee-tabs,.student-mobile-paybar,.student-mobile-history-empty{display:none}
+@media(min-width:768px){
+    .student-mobile-fee-card{display:flex;align-items:center;gap:20px;padding:16px;border-bottom:1px solid #e9edf3;cursor:pointer}
+    .student-mobile-fee-card:hover{background:#f5f9ff}
+    .student-mobile-fee-amount{min-width:105px;font-weight:700}
+    .student-mobile-fee-info{display:grid;flex:1}
+    .student-mobile-fee-checkbox{width:20px;height:20px}
+    .student-mobile-paybar{display:flex;justify-content:flex-end;align-items:center;gap:20px;padding:18px}
+    .student-mobile-pay-button{background:#1768bd;color:white;border:none;border-radius:7px;padding:12px 20px;font-weight:600}
+    .student-mobile-pay-button:disabled{opacity:.5}
+}
 @media(max-width:767px){
 	body.student-fees-app-mode{background:#f8f6fc}
 	body.student-fees-app-mode .header,body.student-fees-app-mode #sidebar-left{display:none!important}
@@ -1024,6 +1046,17 @@ if (moduleIsEnabled('transport')) {
 <script>
 	document.body.classList.add('student-fees-app-mode');
 	$(function () {
+        var mobile = window.matchMedia('(max-width:767px)');
+        function resetInvoiceTabs() {
+            var page = $('.student-fees-page');
+            page.find('.tab-content > .tab-pane').removeClass('active');
+            page.find(mobile.matches ? '#mobile_pay_fees' : '#invoice').addClass('active');
+            page.find('.nav-tabs').each(function () {
+                $(this).children('li').removeClass('active').first().addClass('active');
+            });
+        }
+        if (mobile.matches) resetInvoiceTabs();
+        if (mobile.addEventListener) mobile.addEventListener('change',resetInvoiceTabs);
 		var payButton = $('.student-mobile-pay-button');
 		function formatSelectedFees(total) {
 			var format = parseInt(payButton.data('format'), 10);
@@ -1048,7 +1081,29 @@ if (moduleIsEnabled('transport')) {
 		}
 		$('.student-mobile-fee-checkbox').on('change', updateSelectedFees);
 		payButton.on('click', function () {
-			if (!this.disabled) window.alert('Online payment gateway integration will be connected here.');
+            <?php if (!empty($ntt)): ?>
+            if (this.disabled) return;
+            var selected = $('.student-mobile-fee-checkbox:checked');
+            var cents = 0;
+            var items = selected.map(function () {
+                cents += Math.round(Number(this.dataset.amount) * 100);
+                return this.value;
+            }).get();
+            if (!items.length) return;
+            payButton.prop('disabled',true);
+            $('.student-mobile-fee-checkbox').prop('disabled',true);
+            $('#ntt-status').text('Preparing secure checkout...');
+            $.ajax({
+                url: <?=json_encode(base_url('feespayment/checkout'))?>,
+                type: 'POST', dataType: 'json', timeout: 30000,
+                data: {pay_via:'ntt', ntt_nonce:<?=json_encode($nonce)?>, items:items, fee_amount:(cents/100).toFixed(2)}
+            }).done(function (response) {
+                if (response.status==='success' && response.url) window.location.assign(response.url);
+                else $('#ntt-status').text('Checkout unavailable. Refresh your invoice to try again.');
+            }).fail(function () {
+                $('#ntt-status').text('Could not reach checkout. Refresh your invoice before retrying.');
+            });
+            <?php endif ?>
 		});
 	});
 </script>
