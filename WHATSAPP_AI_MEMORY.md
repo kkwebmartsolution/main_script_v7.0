@@ -4,7 +4,7 @@ Last updated 2026-12-20. Read this before continuing. Append dated changes, test
 
 ## Goal and current state
 
-Local greeting pilot implemented for schools.kkwebmart.in. Deployment and live registration pending. Read the latest entry below first. No student-specific information or payments are accessible to the assistant.
+User confirmed the original greeting pilot is live for branch 14. School-only WACRM routing and registered student/guardian fee lookup are now implemented locally in two repositories. Deploy both before testing balances. Read the latest entry below first.
 
 ## 2026-12-20 | Settings
 
@@ -91,3 +91,12 @@ Deploy from GitHub. No ZIP, schema change or minute cron required for this updat
     sudo supervisorctl status school-whatsapp-ai
 - Once RUNNING, remove only the old wa_ai_worker.php cron if present. Restart after future code deployments with sudo supervisorctl restart school-whatsapp-ai. Inspect /var/log/supervisor/school-whatsapp-ai.log if startup fails. For rollback stop the service before restoring the previous cron. No API keys in tracked config.
 - Local temporary DB and fake provider tests passed for two successive messages, idle and clean stop. No live tests or real messages.
+
+## 2026-12-20 | School-only routing and balances (latest)
+
+- User reported WACRM booking replies alongside school greetings. WACRM ran flows, automations and booking AI before webhook dispatch. In D:\WHatsapp\wacrm-updated\wacrm-main\wacrm-updated, src/app/api/whatsapp/webhook/route.ts and src/lib/webhooks/deliver.ts now route the verified inbound exclusively to the registered https://schools.kkwebmart.in/whatsapp_ai/webhook/{branch} before reply engines. Preserves CRM history. Includes original Meta sender_phone under the existing signature. No Supabase migration.
+- Scope is the linked WACRM account (one number per account). Other accounts retain normal flows. While linked, no other message.received subscribers or native auto-replies run on that account. Inactive/duplicate school endpoints suppress auto-replies, as does a routing lookup error. Removing the school endpoint restores native routing. Manual messaging and unrelated outgoing campaigns are separate.
+- School application/models/Whatsapp_hook_model.php now checks the active current-session branch student and guardian mappings before replying. A fee query also requires signed sender_phone matching the SaaS contact. Unrelated duplicate mappings get no balance. A guardian linked to several children gets a per-child summary. Only student and guardian roles supported. No direct SQL or financial data provided to OpenAI. Greetings use AI with local fallback, fee keywords and help are handled locally.
+- Existing Whatsapp_broadcast_model::pending reads school fee allocations and transport less payments/discounts, excluding fines. Includes future unpaid instalments for current session, not overdue-only. No payments enabled. Updated application/views/school_settings/whatsapp_ai.php. No school SQL migration.
+- Deploy the WACRM repository first (rebuild/restart Next.js), then deploy school Git changes and run sudo supervisorctl restart school-whatsapp-ai. Existing working registration can remain. Test Hi and Meri fees kitni pending hai? against a designated test account and compare with the school invoice. If sender verification pending, check updated WACRM payload. If sender mismatch, verify contact mapping. No live deployment or real outbound test by assistant.
+- Local verification passed: WACRM deliver.test.ts (6 tests), TypeScript check, school tests/whatsapp_ai_smoke.php with temporary SQL tables and mocked external services. Covers payments, discounts, transport, siblings, cross-branch/session exclusion, duplicates, inactive contacts, missing/mismatched sender, ambiguous numbers and worker behavior.

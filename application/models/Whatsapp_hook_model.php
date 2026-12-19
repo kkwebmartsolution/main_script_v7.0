@@ -137,10 +137,12 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         $text = trim((string)($data['text'] ?? ''));
         $status = 'queued';
         if (empty($row['auto_reply'])) $status = 'auto reply off';
-        elseif (($data['content_type'] ?? '') !== 'text' || !preg_match('/^(?:hi+|hey|hello|help|namaste|namaskar|नमस्ते|हेलो|नमस्कार|hello sir|good (?:morning|afternoon|evening))[\s!.?🙏👋]*$/iuD',$text) || strlen($text)>120) {
-            $status = 'outside greeting pilot';
+        elseif (($data['content_type'] ?? '') !== 'text' || $text === '' || strlen($text)>2048) {
+            $status = 'unsupported message';
         }
-        $payload = $status === 'queued' ? $this->seal(json_encode([$data['contact_id'],$text]),$branch.':'.$hash) : null;
+        $payload = $status === 'queued' ? $this->seal(json_encode([
+            $data['contact_id'], $text, self::phone($data['sender_phone'] ?? '')
+        ]),$branch.':'.$hash) : null;
         $ok = $this->db->query('INSERT INTO wa_ai_inbox (branch_id,hook_id,message_hash,payload,status)
             VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id',[$branch,$id,$hash,$payload,$status]);
         return $ok ? 200 : 503;
@@ -152,19 +154,72 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         return preg_match('/^(?:\+?91|0)?([6-9][0-9]{9})$/D',$digits,$m) ? '+91'.$m[1] : '';
     }
 
-    private function registered($branch,$phone)
+    // Only current enrolments linked to the verified phone can reach the fee model.
+    private function identity($branch,$phone)
     {
-        if (!$phone) return false;
         $session = (int)get_global_setting('session_id');
-        if (!$session) return false;
-        $rows = $this->db->select('s.mobileno, p.mobileno AS guardian')->from('enroll e')
+        if (!$phone || !$session) return [];
+        $rows = $this->db->select('e.id, s.first_name, s.mobileno, p.id AS guardian_id, p.mobileno AS guardian')->from('enroll e')
             ->join('student s','s.id=e.student_id')
             ->join('parent p','p.id=s.parent_id AND p.branch_id=e.branch_id AND p.active=1','left')
-            ->where(['e.branch_id'=>$branch,'e.session_id'=>$session,'s.active'=>1])->get()->result_array();
+            ->where(['e.branch_id'=>$branch,'e.session_id'=>$session,'s.active'=>1])
+            ->order_by('e.id')->get()->result_array();
+        $students = $children = $parents = [];
         foreach ($rows as $row) {
-            if (self::phone($row['mobileno']) === $phone || self::phone($row['guardian']) === $phone) return true;
+            if (self::phone($row['mobileno']) === $phone) $students[$row['id']] = $row['first_name'];
+            if (self::phone($row['guardian']) === $phone) {
+                $children[$row['id']] = $row['first_name'];
+                $parents[$row['guardian_id']] = true;
+            }
         }
-        return false;
+        if (!$children && !$students) return [];
+        // One guardian may have several children. Never combine unrelated families.
+        if (count($parents)>1 || ($children && array_diff_key($students,$children)) ||
+            (!$children && count($students)>1)) return ['role'=>'ambiguous'];
+        return ['role'=>$children?'guardian':'student','enrollments'=>$children ?: $students];
+    }
+
+    private function feeReply($identity)
+    {
+        $this->load->model('Whatsapp_broadcast_model','fee_reader');
+        $balances = [];
+        foreach ($identity['enrollments'] as $enroll=>$name) {
+            $amount = $this->fee_reader->pending((int)$enroll);
+            $label = $identity['role']==='student' ? 'Aapki pending fees' : $name;
+            $balances[] = $label.': ₹'.number_format($amount,2);
+        }
+        return "*Current session • Pending fees*\n".implode("\n",$balances).
+            "\n\nTransport included. Fine alag hai. Isme aage ki unpaid instalments bhi shamil ho sakti hain.";
+    }
+
+    private function schoolReply($identity,$text,$sender,$row,$branch)
+    {
+        if ($identity['role']==='ambiguous') return 'Is number par multiple records hain. Verification ke liye school office se contact karein.';
+        if (preg_match('/\b(?:fees?|fis|dues?|pending|outstanding|balance|baki|baaki|bakaya|paisa|paise|payment|install?ments?)\b|फीस|फ़ीस|बकाया|बाकी|शुल्क|বকেয়া|ফি/iu',$text)) {
+            if (!$sender) return 'Sender verification pending hai. School office se contact karein.';
+            return $this->feeReply($identity);
+        }
+        $help = 'Current session ki pending fees dekhne ke liye *Fees* likhein. Baaki sawaalon ke liye school office se contact karein.';
+        if (!preg_match('/^(?:hi+|hey|hello|help|namaste|namaskar|नमस्ते|हेलो|नमस्कार|hello sir|good (?:morning|afternoon|evening))[\s!.?🙏👋]*$/iuD',$text)) return $help;
+        $greeting = 'Namaste! School WhatsApp desk par aapka swagat hai.';
+        try {
+            $ai = $this->open($row['ai_key'],$branch.':ai_key');
+            $answer = $this->request($ai,'responses','POST',[
+                'model'=>$row['model'], 'store'=>false, 'max_output_tokens'=>60,
+                'instructions'=>'Welcome a school '.$identity['role'].' to the school WhatsApp desk in one short Hinglish sentence. Only greet. No names, links, numbers, capabilities, questions or bookings.',
+                'input'=>$text
+            ]);
+            foreach ($answer['output'] ?? [] as $output) {
+                foreach ($output['content'] ?? [] as $part) {
+                    $line = trim($part['text'] ?? '');
+                    if (($part['type'] ?? '')==='output_text' && ($answer['status'] ?? '')==='completed' &&
+                        $line!=='' && strlen($line)<240 && !preg_match('~https?://|www\.|\d|booking~i',$line)) $greeting=$line;
+                }
+            }
+        } catch (RuntimeException $e) {
+            // A provider outage must not prevent access to the local fees command.
+        }
+        return $greeting."\n\n".$help;
     }
 
     private function reply($job, &$tail)
@@ -176,26 +231,17 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         $wa = $this->open($row['wa_key'],$branch.':wa_key');
         $me = $this->request($wa,'/me');
         if (($me['account']['id'] ?? '') !== $link['account_id']) return 'wrong account';
-        list($contact,$text) = json_decode($this->open($job['payload'],$branch.':'.$job['message_hash']),true);
+        $payload = json_decode($this->open($job['payload'],$branch.':'.$job['message_hash']),true);
+        [$contact,$text] = $payload;
+        $sender = $payload[2] ?? '';
         $person = $this->request($wa,'/contacts/'.rawurlencode($contact));
         if (($person['id'] ?? '') !== $contact) return 'invalid contact';
         $phone = self::phone($person['phone'] ?? '');
-        if (!$this->registered($branch,$phone)) return 'unregistered';
+        if ($sender && $sender !== $phone) return 'sender mismatch';
+        $identity = $this->identity($branch,$phone);
+        if (!$identity) return 'unregistered';
         $tail = substr($phone,-4);
-        $ai = $this->open($row['ai_key'],$branch.':ai_key');
-        $answer = $this->request($ai,'responses','POST',[
-            'model'=>$row['model'], 'store'=>false, 'max_output_tokens'=>100,
-            'instructions'=>'Greet a school guardian in the language of their greeting. For Hi use simple Hinglish. Mention that only greetings are currently enabled and direct other questions to the school office. Maximum two short sentences. No names, numbers, links or requests for information.',
-            'input'=>$text
-        ]);
-        if (($answer['status'] ?? '') !== 'completed') return 'incomplete AI reply';
-        $reply = '';
-        foreach ($answer['output'] ?? [] as $output) {
-            foreach ($output['content'] ?? [] as $part) {
-                if ($part['type'] === 'output_text') $reply .= $part['text'];
-            }
-        }
-        if (!trim($reply) || strlen($reply)>1200 || preg_match('~https?://|www\.|\d~i',$reply)) return 'AI reply withheld';
+        $reply = $this->schoolReply($identity,$text,$sender,$row,$branch);
         $current = $this->row($branch);
         if (empty($current['auto_reply']) || ($this->hook($branch)['hook_id'] ?? '') !== $job['hook_id']) return 'paused';
         $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$reply]);

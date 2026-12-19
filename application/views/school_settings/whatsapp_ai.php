@@ -45,9 +45,9 @@
                 </div>
                 <hr>
                 <label><input type="checkbox" name="auto_reply" value="1" <?=$ai['auto_reply']?'checked':''?>> AI auto reply</label>
-                <span class="label label-default">Greeting pilot</span>
+                <span class="label label-default">School help &amp; fee balance</span>
                 <p><i class="fas fa-lock"></i> Registered numbers only &middot; Always required</p>
-                <div class="alert alert-info">Only greetings such as Hi or Namaste get replies. Save both keys and run the continuous worker with Supervisor. Disable overlapping SaaS replies first.</div>
+                <div class="alert alert-info">Students and guardians can send <strong>Fees</strong> for their current session balance, including transport and excluding fines. The updated WACRM webhook must confirm the sender. Keep the Supervisor worker running.</div>
                 <label for="ai-hook">Webhook URL</label>
                 <div class="input-group">
                     <input class="form-control" id="ai-hook" readonly value="<?=html_escape($hook['url'])?>">
