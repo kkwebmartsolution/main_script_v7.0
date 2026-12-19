@@ -31,6 +31,19 @@ class Whatsapp_ai extends CI_Controller
             echo "Worker loaded. Readable webhook keys: ".$this->bot->checkWorker().". No messages processed.\n";
             return;
         }
+        if ($mode === 'listen') {
+            set_time_limit(0);
+            $this->db->save_queries = false;
+            $stop = false;
+            if (function_exists('pcntl_async_signals') && function_exists('pcntl_signal')) {
+                pcntl_async_signals(true);
+                foreach ([SIGTERM, SIGINT] as $signal) {
+                    pcntl_signal($signal, function () use (&$stop) { $stop = true; });
+                }
+            }
+            $this->bot->listen(function () use (&$stop) { return $stop; });
+            return;
+        }
         $this->bot->work();
     }
 }

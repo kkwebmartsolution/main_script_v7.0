@@ -76,3 +76,18 @@ Next: live verification, monitoring and reliable failure handling. Then branch-a
 
 
 
+## 2026-12-20 | Supervisor continuous worker (current, supersedes ZIP and cron)
+
+Deploy from GitHub. No ZIP, schema change or minute cron required for this update. VPS access was unavailable. The Supervisor service has not been installed or started remotely.
+- wa_ai_worker.php --listen polls once per second when idle and processes queued jobs sequentially without delay between jobs. Database query logging disabled for listener, cleanup once per minute, graceful TERM when CLI pcntl is available. --check reads webhook keys and default mode still runs one batch. Delivery time also depends on queue depth and APIs.
+- Save settings first to create tables, configure the private key for web PHP and schoolskw CLI, register webhook and check readable keys. From the live Git checkout as VPS administrator on Ubuntu/Debian:
+    sudo apt-get install -y supervisor
+    sudo -u schoolskw /usr/bin/php8.1 wa_ai_worker.php --check
+    sudo install -m 644 deployment/school-whatsapp-ai.conf /etc/supervisor/conf.d/school-whatsapp-ai.conf
+    sudo systemctl enable --now supervisor
+    sudo supervisorctl reread
+    sudo supervisorctl update
+    sleep 6
+    sudo supervisorctl status school-whatsapp-ai
+- Once RUNNING, remove only the old wa_ai_worker.php cron if present. Restart after future code deployments with sudo supervisorctl restart school-whatsapp-ai. Inspect /var/log/supervisor/school-whatsapp-ai.log if startup fails. For rollback stop the service before restoring the previous cron. No API keys in tracked config.
+- Local temporary DB and fake provider tests passed for two successive messages, idle and clean stop. No live tests or real messages.

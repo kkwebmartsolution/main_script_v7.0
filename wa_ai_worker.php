@@ -7,5 +7,11 @@ $_SERVER['SCRIPT_NAME'] = '/index.php';
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $_SERVER['HTTPS'] = 'on';
 $_SERVER['SERVER_PORT'] = '443';
-$_SERVER['argv'] = ['index.php','whatsapp_ai','worker',($argv[1] ?? '') === '--check' ? 'check' : 'run'];
+$modes = [''=>'run','--check'=>'check','--listen'=>'listen'];
+$arg = $argv[1] ?? '';
+if (!isset($modes[$arg])) {
+    fwrite(STDERR, "Usage: php wa_ai_worker.php [--check|--listen]\n");
+    exit(2);
+}
+$_SERVER['argv'] = ['index.php','whatsapp_ai','worker',$modes[$arg]];
 require __DIR__.'/index.php';

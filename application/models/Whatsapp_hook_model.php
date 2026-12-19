@@ -213,13 +213,32 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         return count($hooks);
     }
 
-    public function work()
+    public function listen(callable $stopping)
     {
-        if (!$this->db->table_exists('wa_ai_inbox')) return;
         $this->checkWorker();
-        $this->db->query("DELETE FROM wa_ai_inbox WHERE created_at < NOW() - INTERVAL 30 DAY");
-        $this->db->query("UPDATE wa_ai_inbox SET payload=NULL,status='expired' WHERE status IN ('queued','processing') AND created_at < NOW() - INTERVAL 15 MINUTE");
-        $jobs = $this->db->order_by('id')->limit(20)->get_where('wa_ai_inbox',['status'=>'queued'])->result_array();
+        if (!$this->db->table_exists('wa_ai_inbox')) {
+            throw new RuntimeException('Save WhatsApp AI settings or import application/whatsapp_ai.sql first.');
+        }
+        $maintenance = 0;
+        while (!$stopping()) {
+            $due = time() >= $maintenance;
+            if ($due) $maintenance = time() + 60;
+            if (!$this->work($due, 1)) sleep(1);
+        }
+    }
+
+    public function work($maintenance=true, $limit=20)
+    {
+        if (!$this->db->table_exists('wa_ai_inbox')) return 0;
+        if ($maintenance) {
+            $this->db->query("DELETE FROM wa_ai_inbox WHERE created_at < NOW() - INTERVAL 30 DAY");
+            $this->db->query("UPDATE wa_ai_inbox SET payload=NULL,status='expired' WHERE status IN ('queued','processing') AND created_at < NOW() - INTERVAL 15 MINUTE");
+        }
+        $query = $this->db->where('created_at >= NOW() - INTERVAL 15 MINUTE', null, false)
+            ->order_by('id')->limit($limit)->get_where('wa_ai_inbox',['status'=>'queued']);
+        if (!$query) throw new RuntimeException('WhatsApp inbox unavailable.');
+        $jobs = $query->result_array();
+        if ($jobs) $this->checkWorker();
         foreach ($jobs as $job) {
             $this->db->where(['id'=>$job['id'],'status'=>'queued'])->update('wa_ai_inbox',['status'=>'processing','payload'=>null]);
             if (!$this->db->affected_rows()) continue;
@@ -231,5 +250,6 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             }
             $this->db->where('id',$job['id'])->update('wa_ai_inbox',['status'=>$status,'phone_tail'=>$tail]);
         }
+        return count($jobs);
     }
 }
