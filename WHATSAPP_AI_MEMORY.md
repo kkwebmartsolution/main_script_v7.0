@@ -76,5 +76,3 @@ Next: live verification, monitoring and reliable failure handling. Then branch-a
 
 
 
-waba api : kkwaba_live_X90pN-MfwgUV2oc6NGebSpDc6DCShZWVk6tFssF6-b0
-open ai api : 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
