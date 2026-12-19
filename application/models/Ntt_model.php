@@ -11,6 +11,19 @@ class Ntt_model extends CI_Model
         $this->db->db_debug = false;
     }
 
+    public function enableMissingUat(Ntt_gateway $gateway)
+    {
+        Ntt_gateway::check(PHP_SAPI==='cli' && $gateway->mid==='446442');
+        $gateway->ready(0);
+        // Never overwrite an administrator's choice, including an explicit disable.
+        Ntt_gateway::check($this->db->query("INSERT INTO payment_gateway_settings
+            (branch_id,enabled,environment,product,updated_by)
+            SELECT b.id,1,'uat','NSE',0 FROM branch b
+            LEFT JOIN payment_gateway_settings s ON s.branch_id=b.id
+            WHERE s.branch_id IS NULL AND b.currency='INR'"));
+        return $this->db->affected_rows();
+    }
+
     public function logEvent($t,$action,$result)
     {
         $this->db->insert('payment_gateway_logs',['transaction_id'=>$t['id'] ?? null,

@@ -2,6 +2,8 @@
 
 ## Student invoice update
 
+On a UAT deployment, run `php scripts/ntt_setup.php --enable-missing-uat` to create NSE test settings for every INR branch without a settings row. The command checks that UAT credentials are readable first. Existing disabled, UAT and production rows are preserved. To enable only one school, use its admin payment settings instead. Verify the reported database, return URL and branch status against the web deployment.
+
 Run `php scripts/ntt_setup.php` from the deployed project as the PHP service account after backing up the database. This reruns the additive installer including payment_fee_items, checks UAT configuration and lists configured branches. It preserves branch settings. On Linux the private UAT file defaults to /etc/ramom/ntt-schools-uat.json. Enable UAT for the intended branch in Payment Settings.
 
 On the invoice, select outstanding fees under Pay with NTT DATA on desktop or Pay Fees on mobile. The regular Online Pay form still supports partial payment of one fee. Each multi-fee checkout stores the per-fee allocation, amount including fine, fine and eventual receipt in payment_fee_items. Only verified production payments create receipts. Browser checkout over HTTP is limited to local loopback UAT. Callback and return endpoints still require HTTPS.

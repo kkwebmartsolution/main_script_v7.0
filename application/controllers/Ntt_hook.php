@@ -38,20 +38,29 @@ class Ntt_hook extends CI_Controller
         foreach (explode(';',$sql) as $statement) {
             if (trim($statement)!=='' && !$this->db->query(trim($statement))) exit(1);
         }
-        echo "NTT tables installed. Branch settings preserved.\n";
+        echo "NTT tables installed. Database: ".$this->db->database.PHP_EOL;
         $this->load->model('ntt_model');
+        $ready=false;
         try {
             $gateway=new Ntt_gateway('uat');
             $gateway->ready(0);
+            $ready=true;
             echo "UAT configuration readable. Return URL ".$gateway->options()['returnUrl'].PHP_EOL;
         } catch (Throwable $e) {
-            fwrite(STDERR,"UAT configuration unavailable for this CLI user. Check the private file and permissions.\n");
-            exit(1);
+            fwrite(STDERR,"UAT configuration unavailable. No branches enabled. Check /etc/ramom/ntt-schools-uat.json or the PHP environment.\n");
         }
-        foreach ($this->db->get('payment_gateway_settings')->result() as $s) {
-            echo 'Branch '.$s->branch_id.' '.($s->enabled?$s->environment:'disabled').PHP_EOL;
+        if ($ready && defined('NTT_ENABLE_MISSING_UAT') && NTT_ENABLE_MISSING_UAT) {
+            $count=$this->ntt_model->enableMissingUat($gateway);
+            echo "New UAT branches: ".$count.PHP_EOL;
         }
-        echo "For unlisted branches enable UAT in School Settings > Payment Settings > NTT DATA payments.\n";
+        $branches=$this->db->query('SELECT b.id, b.school_name, s.enabled, s.environment
+            FROM branch b LEFT JOIN payment_gateway_settings s ON s.branch_id=b.id ORDER BY b.id');
+        foreach ($branches->result() as $s) {
+            $state=$s->enabled===null?'unconfigured':($s->enabled?$s->environment:'disabled');
+            echo 'Branch '.$s->id.' '.$s->school_name.' - '.$state.PHP_EOL;
+        }
+        echo "Existing settings preserved. Manage individual branches in School Settings > Payment Settings > NTT DATA payments.\n";
+        if (!$ready) exit(1);
     }
 
     public function reconcile()
