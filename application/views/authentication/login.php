@@ -396,6 +396,89 @@
 				font-size: 22px !important;
 			}
 		}
+
+		/* Keep the mobile login focused on the fields needed to sign in. */
+		@media (max-width: 600px) {
+			body.ramom-login-body {
+				align-items: flex-start;
+				min-height: 100vh;
+				padding: 12px !important;
+				background: #f1f5f9;
+			}
+			.login-card-container {
+				max-width: 460px !important;
+				margin: auto;
+				border-radius: 18px !important;
+				box-shadow: 0 12px 35px rgba(15, 23, 42, 0.14);
+			}
+			.login-brand-section {
+				padding: 18px 20px !important;
+				background: linear-gradient(135deg, #0f172a, #1e3a5f);
+			}
+			.login-logo-box {
+				margin: 0 0 10px;
+			}
+			.login-logo-box img {
+				max-height: 48px;
+				max-width: 150px;
+			}
+			.login-brand-title {
+				font-size: 19px !important;
+				margin: 0;
+				line-height: 1.25;
+			}
+			.login-brand-desc,
+			.login-feature-list,
+			.login-brand-section > div:last-child {
+				display: none;
+			}
+			.login-form-section {
+				padding: 24px 20px 18px !important;
+			}
+			.login-form-header {
+				margin-bottom: 22px;
+			}
+			.login-form-header h2 {
+				font-size: 25px;
+			}
+			.login-form-header p {
+				font-size: 13px;
+				line-height: 1.5;
+			}
+			.input-group-custom {
+				margin-bottom: 18px;
+			}
+			.input-control-custom {
+				min-height: 50px;
+				font-size: 16px;
+			}
+			.password-toggle-btn {
+				min-width: 44px;
+				min-height: 44px;
+				right: 5px;
+			}
+			.login-options-row {
+				align-items: flex-start;
+				gap: 12px;
+				margin-bottom: 20px;
+				font-size: 13px;
+			}
+			.custom-remember-checkbox input {
+				width: 19px;
+				height: 19px;
+			}
+			.forgot-password-link {
+				text-align: right;
+				line-height: 1.4;
+			}
+			.btn-login-submit {
+				min-height: 52px;
+				font-size: 16px;
+			}
+			.login-footer-text {
+				margin-top: 20px;
+			}
+		}
 	</style>
 
 </head>
