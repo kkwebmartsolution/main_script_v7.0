@@ -45,6 +45,13 @@ class Feespayment extends Admin_Controller
         }
         if ($_POST) {
             $payVia = $this->input->post('pay_via');
+            if ($payVia === 'ntt' && (!in_array(strtolower($_SERVER['HTTPS'] ?? ''),['on','1'],true) || !$this->session->userdata('ntt_nonce')
+                || $this->input->post('ntt_nonce') !== $this->session->userdata('ntt_nonce')
+                || !is_string($this->input->post('fees_type'))
+                || !preg_match('/^(?:[1-9]\d*\|[1-9]\d*|transport\|[1-9]\d*\|\d{1,2})$/D',$this->input->post('fees_type')))) {
+                echo json_encode(['status'=>'fail','error'=>['pay_via'=>'Open the invoice over HTTPS and try again.']]);
+                return;
+            }
             $this->form_validation->set_rules('fees_type', translate('fees_type'), 'trim|required');
             $this->form_validation->set_rules('fee_amount', translate('amount'), array('trim', 'required', 'numeric', 'greater_than[0]', array('deposit_verify', array($this->fees_model, 'depositAmountVerify'))));
             $this->form_validation->set_rules('pay_via', translate('payment_method'), 'trim|required');
@@ -93,6 +100,18 @@ class Feespayment extends Admin_Controller
                     $params['transport_fee_details_id'] = NULL;
                 }
 
+                if ($payVia === 'ntt') {
+                    $this->session->unset_userdata('ntt_nonce');
+                    try {
+                        $this->load->model('ntt_model');
+                        $checkout=$this->ntt_model->start($stu,$params);
+                        $this->session->set_userdata('ntt_checkout',$checkout);
+                        $url=base_url('feespayment/ntt');
+                    } catch (Throwable $e) {
+                        echo json_encode(['status'=>'fail','error'=>['pay_via'=>'NTT DATA checkout unavailable. Reload your invoice or contact the school.']]);
+                        return;
+                    }
+                }
                 if ($payVia == 'paypal') {
                     $url = base_url("feespayment/paypal");
                     $this->session->set_userdata("params", $params);
@@ -189,6 +208,14 @@ class Feespayment extends Admin_Controller
             }
             echo json_encode($array);
         }
+    }
+
+    public function ntt()
+    {
+        $checkout=$this->session->userdata('ntt_checkout');
+        if (!in_array(strtolower($_SERVER['HTTPS'] ?? ''),['on','1'],true) || !$checkout || !(is_student_loggedin() || is_parent_loggedin())) show_404();
+        $this->session->unset_userdata('ntt_checkout');
+        $this->load->view('layout/ntt',$checkout);
     }
 
     public function paypal()

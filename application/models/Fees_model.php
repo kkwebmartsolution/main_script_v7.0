@@ -73,12 +73,13 @@ class Fees_model extends MY_Model
 
     public function feeFineCalculation($allocationID, $typeID)
     {
+        $sessionID = get_session_id();
         $this->db->select('fd.amount,fd.due_date,f.*');
         $this->db->from('fee_allocation as a');
         $this->db->join('fee_groups_details as fd', 'fd.fee_groups_id = a.group_id and fd.fee_type_id = ' . $this->db->escape($typeID), 'left');
         $this->db->join('fee_fine as f', 'f.group_id = fd.fee_groups_id and f.type_id = fd.fee_type_id', 'inner');
         $this->db->where('a.id', $allocationID);
-        $this->db->where('f.session_id', get_session_id());
+        $this->db->where('f.session_id', $sessionID);
         $getDB = $this->db->get()->row_array();
         if (is_array($getDB) && count($getDB)) {
             $dueDate = $getDB['due_date'];
@@ -736,9 +737,9 @@ class Fees_model extends MY_Model
     }
 
     // voucher transaction save function
-    public function saveTransaction($data = array(), $payment_historyID = '')
+    public function saveTransaction($data = array(), $payment_historyID = '', $branchID = null)
     {
-        $branchID = $this->application_model->get_branch_id();
+        $branchID = $branchID ?? $this->application_model->get_branch_id();
         $accountID = $data['account_id'];
         $date = $data['date'];
         $amount = $data['amount'];

@@ -3,6 +3,9 @@
         <?php include 'sidebar.php'; ?>
     </div>
 	<div class="col-md-7">
+        <?php if (!empty($branch_id) && $this->db->table_exists('payment_gateway_settings')): ?>
+        <p><a class="btn btn-default" href="<?=base_url('ntt_admin/index?branch_id='.(int)$branch_id)?>">NTT DATA payments</a></p>
+        <?php endif; ?>
 		<section class="panel">
 			<div class="tabs-custom">
 				<ul class="nav nav-tabs">

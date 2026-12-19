@@ -560,6 +560,15 @@ if (moduleIsEnabled('transport')) {
 					<div id="collect_fees" class="tab-pane">
 						<div class="mb-xlg">
 						<?php echo form_open('feespayment/checkout', array('class' => 'form-horizontal frm-submit' )); ?>
+                        <?php
+                        $ntt = $this->db->table_exists('payment_gateway_settings') ?
+                            $this->db->get_where('payment_gateway_settings',['branch_id'=>$basic['branch_id'],'enabled'=>1])->row() : null;
+                        if ($ntt) {
+                            $nonce = $this->session->userdata('ntt_nonce') ?: bin2hex(random_bytes(24));
+                            $this->session->set_userdata('ntt_nonce',$nonce);
+                            echo form_hidden('ntt_nonce',$nonce);
+                        }
+                        ?>
 							<input type="hidden" name="invoice_no" value="<?=$invoice['invoice_no']?>">
 							<div class="form-group">
 								<label class="col-md-3 control-label"><?=translate('fees_type')?> <span class="required">*</span></label>
@@ -590,6 +599,7 @@ if (moduleIsEnabled('transport')) {
 								<div class="col-md-6">
 		    						<?php
 										$payvia_list = array('' => translate('select_payment_method'));
+                                        if ($ntt) $payvia_list['ntt'] = 'NTT DATA'.($ntt->environment==='uat'?' (UAT test only)':'');
 										if ($config['paypal_status'] == 1)
 											$payvia_list['paypal'] = 'Paypal';
 										if ($config['stripe_status'] == 1)
