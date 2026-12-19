@@ -572,11 +572,11 @@ class Home extends Frontend_Controller
         if(!$exam||!$assigned){$this->output->set_content_type('application/json')->set_output(json_encode(['status'=>0,'message'=>'Is selection ke liye published result nahi mila.']));return;}
         if($action==='students'){
             $blocked=$this->weighted_exam_model->resultFeeBlockedEnrollments($branchID,$examID,$classID,$sectionID);
-            $offset=max(0,(int)$this->input->post('offset'));$this->db->select('e.id enroll_id,e.roll,s.register_no,s.first_name,s.last_name')->from('enroll e')->join('student s','s.id=e.student_id')->where(['e.branch_id'=>$branchID,'e.session_id'=>$exam['session_id'],'e.class_id'=>$classID,'e.section_id'=>$sectionID,'s.active'=>1]);
+            $this->db->select('e.id enroll_id,e.roll,s.register_no,s.first_name,s.last_name')->from('enroll e')->join('student s','s.id=e.student_id')->where(['e.branch_id'=>$branchID,'e.session_id'=>$exam['session_id'],'e.class_id'=>$classID,'e.section_id'=>$sectionID,'s.active'=>1]);
             if($studentQuery!=='')$this->db->group_start()->like('s.first_name',$studentQuery)->or_like('s.last_name',$studentQuery)->or_like('s.register_no',$studentQuery)->or_like('e.roll',$studentQuery)->group_end();
-            $students=$this->db->order_by('e.roll','ASC')->order_by('s.first_name','ASC')->limit(11,$offset)->get()->result_array();$hasMore=count($students)>10;if($hasMore)array_pop($students);$html='';
+            $students=$this->db->order_by('e.roll','ASC')->order_by('s.first_name','ASC')->get()->result_array();$html='';
             foreach($students as $student){$name=trim($student['first_name'].' '.$student['last_name']);$locked=isset($blocked[(int)$student['enroll_id']]);$html.='<button type="button" class="weighted-student-option" data-enroll="'.(int)$student['enroll_id'].'" data-fee-pending="'.($locked?'1':'0').'"'.($locked?' title="Fees pending"':'').'><span class="weighted-student-avatar"><i class="fas '.($locked?'fa-lock':'fa-user').'" ></i></span><span class="weighted-student-main"><span class="weighted-student-name">'.html_escape($name).'</span><span class="weighted-student-details">Roll '.html_escape($student['roll']).' · '.html_escape($student['register_no']).'</span></span>'.($locked?'<span class="weighted-student-locked">Fees pending</span>':'<i class="fas fa-chevron-right weighted-student-arrow"></i>').'</button>';}
-            $this->output->set_content_type('application/json')->set_output(json_encode(['status'=>1,'html'=>$html,'has_more'=>$hasMore,'next_offset'=>$offset+count($students),'message'=>$html?'':'Is class aur section mein koi student nahi mila.']));return;
+            $this->output->set_content_type('application/json')->set_output(json_encode(['status'=>1,'html'=>$html,'message'=>$html?'':'Is class aur section mein koi student nahi mila.']));return;
         }
         if($action==='result'){
             $enrollID=(int)$this->input->post('enroll_id');
