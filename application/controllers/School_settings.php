@@ -768,6 +768,44 @@ class School_settings extends Admin_Controller
         echo json_encode($array);
     }
 
+    public function whatsapp_ai()
+    {
+        if (!get_permission('whatsapp_config', 'is_view') ||
+            !(get_permission('whatsapp_config', 'is_add') || get_permission('school_settings', 'is_edit'))) {
+            access_denied();
+            return;
+        }
+        $branch = (int) $this->school_model->getBranchID();
+        $school = $this->db->select('id,name')->get_where('branch', ['id' => $branch])->row_array();
+        $this->load->model('Whatsapp_hook_model', 'bot');
+        $this->output->set_header('Cache-Control: no-store');
+        if ($this->input->method() === 'post') {
+            try {
+                if (!$school) throw new RuntimeException('Select a school first.');
+                $action = $this->input->post('action');
+                $message = in_array($action, ['register','status','disconnect'], true)
+                    ? $this->bot->manage($branch, $action)
+                    : $this->bot->apply($branch, $this->input->post(NULL, false));
+                $result = ['ok' => true, 'message' => $message];
+            } catch (RuntimeException $e) {
+                $result = ['ok' => false, 'message' => $e->getMessage()];
+            }
+            $this->output->set_content_type('application/json')->set_output(json_encode($result));
+            return;
+        }
+        if (!$school && !is_superadmin_loggedin()) show_404();
+        $this->data['branches'] = !$school ? $this->db->select('id,name')->order_by('name')->get('branch')->result_array() : [];
+        $this->data['branch_id'] = $branch;
+        $this->data['school'] = $school;
+        $this->data['ai'] = $school ? $this->bot->settings($branch) : [];
+        $this->data['hook'] = $school ? $this->bot->summary($branch) : [];
+        $this->data['models'] = Whatsapp_ai_model::MODELS;
+        $this->data['sub_page'] = 'school_settings/whatsapp_ai';
+        $this->data['main_menu'] = 'school_m';
+        $this->data['title'] = 'WhatsApp AI Settings';
+        $this->load->view('layout/index', $this->data);
+    }
+
     public function whatsapp_setting()
     {
         // check access permission
