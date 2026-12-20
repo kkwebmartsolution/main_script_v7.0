@@ -9,7 +9,7 @@ class WalletMemoryDb
         $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->pdo->exec('CREATE TABLE wa_ai_wallet (branch_id INTEGER PRIMARY KEY, paise INTEGER NOT NULL)');
         $this->pdo->exec("CREATE TABLE wa_ai_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, branch_id INTEGER NOT NULL, reference TEXT NOT NULL UNIQUE, paise INTEGER NOT NULL, state TEXT NOT NULL, mode TEXT NOT NULL DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP)");
-        $this->pdo->exec('CREATE TABLE wa_ai_cashfree (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, credentials TEXT NOT NULL)');
+        $this->pdo->exec('CREATE TABLE wa_ai_payu (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, credentials TEXT NOT NULL)');
     }
     private function identifier($s) {
         if (!preg_match('/^[a-z_][a-z0-9_]*$/D', $s)) throw new Exception('Invalid fixture identifier');

@@ -33,7 +33,7 @@ $billing_enabled = Whatsapp_wallet_model::BILLING_ENABLED;
     <div><strong><i class="fas fa-wallet"></i>School wallets</strong><span>WhatsApp AI &middot; &#8377;0.25 per message</span></div>
     <div><span>Schools</span><strong><?=count($branches)?></strong></div>
     <div><span>Combined balance</span><strong>&#8377;<?=number_format(array_sum(array_column($branches,'paise'))/100,2)?></strong></div>
-    <div><span>Cashfree</span><strong><?=html_escape(ucfirst($mode ?: 'Not configured'))?></strong></div>
+    <div><span>PayU</span><strong><?=html_escape(ucfirst($mode ?: 'Not configured'))?></strong></div>
 </div>
 <?php } ?>
 <div class="row <?=$super?'wa-admin':''?>">
@@ -66,19 +66,23 @@ $billing_enabled = Whatsapp_wallet_model::BILLING_ENABLED;
         <?php if (!$billing_enabled) { ?>
             Top-ups are not activated.
         <?php } elseif (!$mode) { ?>
-            <?=$super?'Set up Cashfree below to enable top-ups.':'Ask the superadmin to configure Cashfree to enable top-ups.'?>
+            <?=$super?'Set up PayU below to enable top-ups.':'Ask the superadmin to configure PayU to enable top-ups.'?>
         <?php } else { ?>
             <?php if ($mode==='sandbox') { ?><div class="alert alert-warning">Sandbox payments are for testing only. They do not add funds.</div>
             <?php } elseif (in_array(parse_url(base_url(),PHP_URL_HOST),['localhost','127.0.0.1','[::1]'],true)) { ?>
-                <div class="alert alert-warning">Production mode on a local address. Open the Cashfree-approved HTTPS website for live payments.</div>
+                <div class="alert alert-warning">Production mode on a local address. Open the public HTTPS website for live payments.</div>
             <?php } ?>
             <?=form_open($url)?>
             <input type="hidden" name="action" value="pay">
             <div class="form-group"><label for="rupees">Top-up amount (INR)</label>
                 <input class="form-control" id="rupees" name="amount" type="number" min="1" max="99999" step="1" required></div>
+            <div class="form-group"><label for="payer-name">First name</label>
+                <input class="form-control" id="payer-name" name="payer_name" maxlength="60" autocomplete="given-name" required></div>
+            <div class="form-group"><label for="payer-email">Email address</label>
+                <input class="form-control" id="payer-email" name="payer_email" type="email" maxlength="100" autocomplete="email" required></div>
             <div class="form-group"><label for="mobile">Mobile number</label>
                 <input class="form-control" id="mobile" type="tel" name="phone" pattern="[6-9][0-9]{9}" placeholder="10 digits" required></div>
-            <button class="btn btn-primary btn-block">Pay with Cashfree</button>
+            <button class="btn btn-primary btn-block">Pay with PayU</button>
             <?=form_close()?>
         <?php } ?>
     </div>
@@ -86,10 +90,10 @@ $billing_enabled = Whatsapp_wallet_model::BILLING_ENABLED;
 <?php } ?>
 <?php if ($super) { ?>
 <section class="panel">
-    <header class="panel-heading"><h4 class="panel-title"><i class="fas fa-lock"></i> Cashfree settings</h4></header>
+    <header class="panel-heading"><h4 class="panel-title"><i class="fas fa-lock"></i> PayU settings</h4></header>
     <div class="panel-body">
-        <p>Applies to all schools. <?= $mode?'Saving replaces both existing keys.':'Enter your Cashfree Payment Gateway credentials.'?></p>
-        <?php if (!$billing_enabled) { ?><p class="text-muted">Superadmin can save Cashfree configuration now; payments and wallet charges remain disabled until separately approved. Saving settings does not activate top-ups or change balances.</p><?php } ?>
+        <p>Applies to all schools. <?= $mode?'Saving replaces the current key and salt. Verify pending payments before changing modes.':'Enter your PayU Payment Gateway credentials.'?></p>
+        <?php if (!$billing_enabled) { ?><p class="text-muted">Superadmin can save PayU configuration now; payments and wallet charges remain disabled until separately approved. Saving settings does not activate top-ups or change balances.</p><?php } ?>
         <?=form_open($url,['autocomplete'=>'off'])?>
         <input type="hidden" name="action" value="configure">
         <div class="form-group"><label for="cfmode">Environment</label>
@@ -97,11 +101,13 @@ $billing_enabled = Whatsapp_wallet_model::BILLING_ENABLED;
                 <option value="sandbox">Sandbox</option>
                 <option value="production" <?=$mode==='production'?'selected':''?>>Production</option>
             </select></div>
-        <div class="form-group"><label for="cfapp">App ID</label>
+        <div class="form-group"><label for="cfapp">Merchant Key</label>
             <input class="form-control" name="app" id="cfapp" required></div>
-        <div class="form-group"><label for="cfsecret">Secret key</label>
+        <div class="form-group"><label for="cfsecret">Merchant Salt</label>
             <input class="form-control" name="secret" id="cfsecret" type="password" autocomplete="new-password" required></div>
-        <button class="btn btn-primary btn-block">Save Cashfree settings</button>
+        <button class="btn btn-primary btn-block">Save PayU settings</button>
+        <p class="help-block">PayU payment webhook URL (success and failure)</p>
+        <code style="overflow-wrap:anywhere"><?=html_escape(base_url('whatsapp_ai/payu_webhook'))?></code>
         <?=form_close()?>
     </div>
 </section>
@@ -148,7 +154,7 @@ document.getElementById('wa-search').addEventListener('input', function () {
         <p>Closed checkout after paying? Verify your payment here.</p>
         <?php foreach ($pending as $entry) { ?>
         <p><a class="pull-right" href="<?=html_escape(base_url($url.'&order='.rawurlencode($entry['reference'])))?>">Verify payment</a>
-            <?=html_escape($entry['created_at'])?> &middot; &#8377;<?=number_format($entry['paise']/100,2)?> (<?=html_escape($entry['mode'])?>)</p>
+            <?=html_escape($entry['created_at'])?> &middot; &#8377;<?=number_format($entry['paise']/100,2)?> (<?=substr($entry['reference'],0,2)==='pu'?'PayU':'Cashfree'?> · <?=html_escape($entry['mode'])?>)</p>
         <?php } ?>
     </div>
 </section>

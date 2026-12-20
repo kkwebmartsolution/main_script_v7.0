@@ -59,6 +59,13 @@ $autoload['packages'] = array();
 |	$autoload['libraries'] = array('user_agent' => 'ua');
 */
 $autoload['libraries'] = array('database','session','pagination','xmlrpc','form_validation','upload','app_lib');
+// A cross-site PayU POST can arrive without the login cookie. Starting a new
+// session here would overwrite it before the 303 redirect back to the wallet.
+$router = get_instance()->router;
+if (strtolower($router->fetch_class()) === 'whatsapp_ai'
+    && in_array(strtolower($router->fetch_method()), ['payu_return', 'payu_webhook'], true)) {
+    $autoload['libraries'] = array_diff($autoload['libraries'], ['session']);
+}
 
 /*
 | -------------------------------------------------------------------

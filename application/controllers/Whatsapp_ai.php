@@ -3,6 +3,35 @@ defined('BASEPATH') or exit('No direct script access allowed');
 
 class Whatsapp_ai extends CI_Controller
 {
+    public function payu_webhook()
+    {
+        $this->handlePayu(true);
+    }
+
+    public function payu_return()
+    {
+        $this->handlePayu(false);
+    }
+
+    private function handlePayu($webhook)
+    {
+        if ($this->input->method() !== 'post') return show_404();
+        $this->output->set_header('Cache-Control: no-store');
+        $this->load->model('Whatsapp_wallet_model','waWallet');
+        $url = 'school_settings/wallet';
+        try {
+            $result = $this->waWallet->payuCallback($this->input->post(NULL,false));
+            $url .= '?branch_id='.$result['branch'];
+            $url .= $result['success'] ? '&order='.$result['reference'] : '&payu=unconfirmed';
+            $status = 200;
+        } catch (Throwable $e) {
+            $status = $e instanceof InvalidArgumentException ? 400 : 503;
+            $url .= '?payu=unconfirmed';
+        }
+        if (!$webhook) return redirect($url,'location',303);
+        $this->output->set_status_header($status)->set_output($status===200?'OK':'Rejected');
+    }
+
     public function webhook($branch='')
     {
         if ($this->input->method() !== 'post' || !preg_match('/^[1-9][0-9]{0,8}$/D',$branch)) {

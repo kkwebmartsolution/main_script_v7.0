@@ -787,15 +787,18 @@ class School_settings extends Admin_Controller
                 $action = $this->input->post('action');
                 if ($action==='configure' && $super) {
                     $wallet->configure($this->input->post('mode'),$this->input->post('app'),$this->input->post('secret'));
-                    $this->session->set_flashdata('wallet_notice','Cashfree settings saved.');
+                    $this->session->set_flashdata('wallet_notice','PayU settings saved.');
                     redirect($url);
                 }
                 if (!$school || $action!=='pay') return access_denied();
-                $checkout = $wallet->checkout($branch,$this->input->post('amount'),$this->input->post('phone'));
-                return $this->load->view('layout/cashfree_pay',$checkout);
+                $checkout = $wallet->checkout($branch,$this->input->post('amount'),$this->input->post('phone'),
+                    $this->input->post('payer_name'),$this->input->post('payer_email'));
+                return $this->load->view('layout/wallet_payu',$checkout);
             }
             if ($school && $this->input->get('order')) {
                 $notice = $wallet->verifyOrder($branch,$this->input->get('order'));
+            } elseif ($this->input->get('payu')==='unconfirmed') {
+                $error = 'PayU payment not confirmed. If debited, verify your pending top-up before paying again.';
             }
         } catch (RuntimeException $e) {
             $error = $e->getMessage();

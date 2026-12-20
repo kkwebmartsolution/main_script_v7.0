@@ -28,11 +28,64 @@ test('verification requires valid stored mode before provider',function()use($wa
 test('valid production paid adds once only',function()use($wallet){$ref=pendingOrder(103);$before=$wallet->balance(14);ok($wallet->verifyOrder(14,$ref)==='Payment verified.');ok($wallet->balance(14)===$before+10000);$n=$wallet->calls;$wallet->verifyOrder(14,$ref);ok($wallet->balance(14)===$before+10000&&$wallet->calls===$n);});
 test('sandbox paid never adds spendable funds',function()use($wallet,$db){$ref=pendingOrder(104,'sandbox');$before=$wallet->balance(14);ok(strpos($wallet->verifyOrder(14,$ref),'No real balance')!==false);ok($wallet->balance(14)===$before);ok($db->get_where('wa_ai_transactions',['reference'=>$ref])->row('state')==='test paid');});
 test('provider failure never credits',function()use($wallet){$ref=pendingOrder(105);$before=$wallet->balance(14);$wallet->throws=true;reject(fn()=>$wallet->verifyOrder(14,$ref),'fixture provider');$wallet->throws=false;ok($wallet->balance(14)===$before);});
-test('encrypted config validation preserves settings',function()use($wallet,$db){$wallet->configure('production','fixture-app','fixture-secret');$r=$db->get_where('wa_ai_cashfree',['id'=>1])->row_array();ok($wallet->dec($r['credentials'],'wallet:production')==='["fixture-app","fixture-secret"]');reject(fn()=>$wallet->configure('invalid','a','b'),'Enter both');ok($db->get_where('wa_ai_cashfree',['id'=>1])->row_array()===$r);});
-test('checkout only pending no funds until verification',function()use($wallet,$db){$before=$wallet->balance(14);$r=$wallet->checkout(14,'100','9876543210');ok($r===['environment'=>'production','payment_session_id'=>'synthetic-session']);ok($wallet->balance(14)===$before);});
+test('encrypted config validation preserves settings',function()use($wallet,$db){$wallet->configure('production','fixture-app','fixture-secret');$r=$db->get_where('wa_ai_payu',['id'=>1])->row_array();ok($wallet->dec($r['credentials'],'wallet:payu:production')==='["fixture-app","fixture-secret"]');reject(fn()=>$wallet->configure('invalid','a','b'),'Enter both');ok($db->get_where('wa_ai_payu',['id'=>1])->row_array()===$r);});
+test('checkout only pending no funds until verification',function()use($wallet,$db){$before=$wallet->balance(14);$r=$wallet->checkout(14,'100','9876543210','Test','test@example.com');ok($r['payu_url']==='https://secure.payu.in/_payment' && $r['payu_fields']['amount']==='100.00');ok($wallet->balance(14)===$before);});
 test('invalid checkout does not call provider',function()use($wallet){$n=$wallet->calls;reject(fn()=>$wallet->checkout(14,'0','invalid'),'whole rupees');ok($wallet->calls===$n);});
 test('enabled zero balance wallet UI states paused and actual mode',function(){$billing_enabled=true;$notice=$error='';$branch=14;$branches=[];$super=false;$school=['name'=>'Synthetic'];$mode='production';$url='wallet';$balance=0;$pending=$history=[];ob_start();include VIEWPATH.'school_settings/wallet.php';$s=ob_get_clean();ok(strpos($s,'Top up to resume WhatsApp AI replies.')!==false);ok(strpos($s,'value="pay"')!==false);ok(strpos($s,'value="configure"')===false);ok(strpos($s,'await explicit activation')===false);});
 test('actual Cashfree transport rejects invalid mode before network',fn()=>reject(fn()=>$wallet->actualCashfree('invalid'),'mode'));
-test('checkout rejects corrupt mode before provider',function()use($wallet,$db){$db->update('wa_ai_cashfree',['mode'=>'invalid'],['id'=>1]);$n=$wallet->calls;reject(fn()=>$wallet->checkout(14,'1','9876543210'),'mode');ok($wallet->calls===$n);$db->update('wa_ai_cashfree',['mode'=>'production'],['id'=>1]);});
+test('checkout rejects corrupt mode before provider',function()use($wallet,$db){$db->update('wa_ai_payu',['mode'=>'invalid'],['id'=>1]);$n=$wallet->calls;reject(fn()=>$wallet->checkout(14,'1','9876543210'),'mode');ok($wallet->calls===$n);$db->update('wa_ai_payu',['mode'=>'production'],['id'=>1]);});
 test('AI settings billing banner shows price and paused state',function(){$src=file_get_contents(APPPATH.'views/school_settings/whatsapp_ai.php');$start=strpos($src,'<div class="alert alert-');$end=strpos($src,'</div>',$start);$fragment=substr($src,$start,$end+6-$start);foreach([0,25] as $wallet_balance){$branch_id=14;$tmp=tempnam(sys_get_temp_dir(),'schools-banner-');file_put_contents($tmp,$fragment);ob_start();include $tmp;$s=ob_get_clean();unlink($tmp);ok(strpos($s,'0.25')!==false,'pricing missing');ok(strpos($s,'await explicit activation')===false,'stale approval banner');ok((strpos($s,'Replies are paused')!==false)===($wallet_balance<25),'pause state mismatch');}});
+class PayuFixture extends Whatsapp_wallet_model {
+    public $changes = [];
+    public $requests = 0;
+    protected function payuRequest($mode,$params) {
+        $this->requests++;
+        $ref=$params['var1'];
+        ok($params['command']==='verify_payment' && $params['key']==='key');
+        ok($params['hash']===hash('sha512',"key|verify_payment|$ref|salt"));
+        return ['status'=>1,'transaction_details'=>[$ref=>array_replace([
+            'txnid'=>$ref,'amt'=>'125.00','udf1'=>'school_33','productinfo'=>'School AI Wallet',
+            'status'=>'success','unmappedstatus'=>'captured','mihpayid'=>'1234'
+        ],$this->changes)]];
+    }
+}
+$payu = new PayuFixture;
+$payu->configure('production','key','salt');
+$form=$payu->checkout(33,'125','9876543210','Test','test@example.org');
+$post=$form['payu_fields'];
+$ref=$post['txnid'];
+test('PayU hosted checkout signature and no salt in form',function()use($form,$post,$ref){
+    ok($post['hash']===hash('sha512',"key|$ref|125.00|School AI Wallet|Test|test@example.org|school_33||||||||||salt"));
+    ok($post['surl']===$post['furl'] && !str_contains(json_encode($form),'salt'));
+});
+$post['status']='success';
+$post['hash']=hash('sha512',"salt|success||||||||||school_33|test@example.org|Test|School AI Wallet|125.00|$ref|key");
+test('PayU tampered callback blocked before network',function()use($payu,$post){
+    $post['amount']='1.00';
+    try { $payu->payuCallback($post); throw new Exception('invalid signature accepted'); }
+    catch (InvalidArgumentException $e) { ok($payu->requests===0); }
+});
+foreach (['txnid'=>'other','udf1'=>'school_15','amt'=>'124.99','productinfo'=>'Other','currency'=>'USD',
+    'unmappedstatus'=>'auth','status'=>'failure','mihpayid'=>''] as $field=>$value) {
+    test('PayU rejects incorrect '.$field,function()use($payu,$post,$field,$value){
+        $payu->changes=[$field=>$value];
+        try { $payu->payuCallback($post); throw new Exception('invalid payment accepted'); }
+        catch (RuntimeException $e) { ok($payu->balance(33)===0); }
+    });
+}
+test('PayU webhook plus browser return only credit once',function()use($payu,$post,$ref){
+    $payu->changes=[];
+    $before=$payu->requests;
+    $payu->payuCallback($post);
+    $payu->payuCallback($post);
+    $payu->verifyOrder(33,$ref);
+    ok($payu->balance(33)===12500 && $payu->requests===$before+1);
+});
+test('PayU sandbox checkout cannot credit funds',function()use($payu){
+    $payu->configure('sandbox','key','salt');
+    $form=$payu->checkout(33,'125','9876543210','Test','test@example.org');
+    ok($form['payu_url']==='https://test.payu.in/_payment');
+    $payu->verifyOrder(33,$form['payu_fields']['txnid']);
+    ok($payu->balance(33)===12500);
+});
 echo "RESULT $n tests, $failed failures. SQLite in-memory only; fake provider.\n";exit($failed?1:0);

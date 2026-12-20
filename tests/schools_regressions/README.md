@@ -32,11 +32,12 @@ Coverage:
   financial methods fail before DB/network, superadmin configuration is visible
   without a school selection, and controller role/CSRF/tenant boundaries hold.
   Real CI Security tests cover missing, mismatched and matching synthetic CSRF.
-- **23 activated-wallet tests:** real wallet methods use in-memory SQLite with
+- **35 activated-wallet tests:** real wallet methods use in-memory SQLite with
   limited MySQL-insert translations and an overridden provider seam. They check
   25-paise reservations, duplicate rollback, one-time settlement/refund, valid
   payment evidence, invalid modes, tenant/customer matching, sandbox no-credit,
-  pending checkout, and pricing/insufficient-funds UI.
+  pending checkout, PayU request and callback signatures, capture verification,
+  duplicate webhook and browser returns, and pricing/insufficient-funds UI.
 
 SQLite tests verify application behavior, not MySQL driver compatibility,
 concurrent database races, real gateway acceptance or end-to-end billing.

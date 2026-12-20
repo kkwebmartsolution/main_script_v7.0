@@ -91,14 +91,16 @@ $bot = new TestSchoolBot();
 $wallet = new class extends Whatsapp_wallet_model {
     public $amount = 100;
     public $status = 'PAID';
-    protected function cashfree($mode,$path,$body=null) {
-        return ['order_id'=>$body['order_id']??substr($path,1),'payment_session_id'=>'mock',
-            'order_currency'=>'INR','order_status'=>$this->status,'order_amount'=>$this->amount];
+    protected function payuRequest($mode,$params) {
+        $ref=$params['var1'];
+        return ['status'=>1,'transaction_details'=>[$ref=>['txnid'=>$ref,'amt'=>$this->amount,
+            'status'=>$this->status==='PAID'?'success':'pending','unmappedstatus'=>'captured',
+            'mihpayid'=>'test','udf1'=>'school_14','productinfo'=>'School AI Wallet']]];
     }
 };
 verifyBot(!$wallet->reserve(14,'empty'),'zero balance blocks send');
 $wallet->configure('production','mock','mock');
-$wallet->checkout(14,100,'9876543210');
+$wallet->checkout(14,100,'9876543210','Test','test@example.com');
 $ref = $db->get('wa_ai_transactions')->row('reference');
 foreach ([[15,100,'PAID'],[14,99,'PAID'],[14,100,'ACTIVE']] as [$school,$amount,$status]) {
     $wallet->amount=$amount;
@@ -115,7 +117,7 @@ $wallet->finishSend(14,'failed',false);
 $wallet->finishSend(14,'failed',false);
 verifyBot($wallet->balance(14)===10000,'refund once');
 $wallet->configure('sandbox','mock','mock');
-$wallet->checkout(14,100,'9876543210');
+$wallet->checkout(14,100,'9876543210','Test','test@example.com');
 $wallet->verifyOrder(14,$db->get_where('wa_ai_transactions',['mode'=>'sandbox'])->row('reference'));
 verifyBot($wallet->balance(14)===10000,'sandbox cannot credit real funds');
 $db->insert('wa_ai_wallet',['branch_id'=>15,'paise'=>25]);

@@ -1,0 +1,4 @@
+
+CREATE TABLE IF NOT EXISTS wa_ai_payu (
+ id INT PRIMARY KEY, mode VARCHAR(12) NOT NULL, credentials TEXT NOT NULL
+) ENGINE=InnoDB;
