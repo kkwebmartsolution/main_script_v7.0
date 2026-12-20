@@ -790,9 +790,24 @@ class School_settings extends Admin_Controller
                     $this->session->set_flashdata('wallet_notice','PayU settings saved.');
                     redirect($url);
                 }
+                if ($action==='preview_coupon') {
+                    if (!$school) return access_denied();
+                    try {
+                        $preview = $wallet->previewCoupon($branch,$this->input->post('amount'),$this->input->post('coupon'));
+                        $result = ['ok' => true, 'summary' => $preview];
+                    } catch (RuntimeException $e) {
+                        $result = ['ok' => false, 'message' => $e->getMessage()];
+                    }
+                    $this->output->set_content_type('application/json')->set_output(json_encode($result));
+                    return;
+                }
                 if (!$school || $action!=='pay') return access_denied();
                 $checkout = $wallet->checkout($branch,$this->input->post('amount'),$this->input->post('phone'),
-                    $this->input->post('payer_name'),$this->input->post('payer_email'));
+                    $this->input->post('payer_name'),$this->input->post('payer_email'),$this->input->post('coupon'));
+                if (!empty($checkout['credited'])) {
+                    $this->session->set_flashdata('wallet_notice',$checkout['message']);
+                    redirect($url);
+                }
                 return $this->load->view('layout/wallet_payu',$checkout);
             }
             if ($school && $this->input->get('order')) {
@@ -808,7 +823,7 @@ class School_settings extends Admin_Controller
             ->join('wa_ai_wallet','wa_ai_wallet.branch_id = branch.id','left')
             ->order_by('branch.name')->get('branch')->result_array() : [];
         $balance = $wallet->balance($branch);
-        $history = $this->db->order_by('id','desc')->limit(30)->get_where('wa_ai_transactions',['branch_id'=>$branch])->result_array();
+        $history = $this->db->where('state !=','coupon used')->order_by('id','desc')->limit(30)->get_where('wa_ai_transactions',['branch_id'=>$branch])->result_array();
         $pending = $this->db->order_by('id','desc')->get_where('wa_ai_transactions',['branch_id'=>$branch,'state'=>'pending'])->result_array();
         $this->data = array_merge($this->data,compact('school','super','branches','branch','mode','url','notice','error','balance','history','pending'));
         $this->data['sub_page'] = 'school_settings/wallet';

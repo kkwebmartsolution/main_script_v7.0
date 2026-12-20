@@ -14,26 +14,61 @@ class Whatsapp_exam_model extends CI_Model
             'choose'=>'Reply with the option number.', 'none'=>'No examination is available for your class.',
             'restart'=>'Please send *Exam* to start again.', 'unpublished'=>'This result has not been published yet.',
             'due'=>'Please clear your fees first to see the result.', 'overall'=>'Overall percentage',
+            'marksheet'=>'Download Marksheet PDF',
         ],
         'hinglish'=>[
             'child'=>'Student', 'exam'=>'Examination', 'type'=>'Result type',
             'choose'=>'Option ka number bhejein.', 'none'=>'Abhi aapki class ke liye koi exam available nahi hai.',
             'restart'=>'Dobara shuru karne ke liye *Exam* bhejein.', 'unpublished'=>'Yeh result abhi publish nahi hua hai.',
             'due'=>'Result dekhne ke liye pehle apni fees clear karein.', 'overall'=>'Overall percentage',
+            'marksheet'=>'Marksheet PDF download karein',
         ],
         'hi'=>[
             'child'=>'विद्यार्थी', 'exam'=>'परीक्षा', 'type'=>'परिणाम का प्रकार',
             'choose'=>'विकल्प का नंबर भेजें।', 'none'=>'आपकी कक्षा के लिए अभी कोई परीक्षा उपलब्ध नहीं है।',
             'restart'=>'दोबारा शुरू करने के लिए *Exam* भेजें।', 'unpublished'=>'यह परिणाम अभी प्रकाशित नहीं हुआ है।',
             'due'=>'परिणाम देखने के लिए पहले अपनी बकाया फीस जमा करें।', 'overall'=>'कुल प्रतिशत',
+            'marksheet'=>'मार्कशीट PDF डाउनलोड करें',
         ],
         'bn'=>[
             'child'=>'শিক্ষার্থী', 'exam'=>'পরীক্ষা', 'type'=>'ফলাফলের ধরন',
             'choose'=>'বিকল্পের নম্বর পাঠান।', 'none'=>'আপনার ক্লাসের জন্য এখন কোনো পরীক্ষা নেই।',
             'restart'=>'আবার শুরু করতে *Exam* পাঠান।', 'unpublished'=>'এই ফলাফল এখনও প্রকাশিত হয়নি।',
             'due'=>'ফলাফল দেখতে আগে বকেয়া ফি মিটিয়ে দিন।', 'overall'=>'মোট শতাংশ',
+            'marksheet'=>'মার্কশিট PDF ডাউনলোড করুন',
         ],
     ];
+
+    private const BUTTON_LABELS = [
+        'Download Marksheet PDF' => 'Download Marksheet',
+        'Marksheet PDF download karein' => 'Download Marksheet',
+        'मार्कशीट PDF डाउनलोड करें' => 'मार्कशीट डाउनलोड',
+        'মার্কশিট PDF ডাউনলোড করুন' => 'মার্কশিট ডাউনলোড',
+    ];
+
+    public static function extractMarksheetCta($text)
+    {
+        if (!is_string($text)) return null;
+        if (!preg_match('/\n\n📄 \*([^*\n]+):\*\n(https:\/\/\S+)\s*$/u',$text,$match)) return null;
+        $body = rtrim(substr($text,0,-strlen($match[0])));
+        $label = self::BUTTON_LABELS[trim($match[1])] ?? 'Download Marksheet';
+        $url = trim($match[2]);
+        $bodyLen = function_exists('mb_strlen') ? mb_strlen($body,'UTF-8') : strlen($body);
+        $labelLen = function_exists('mb_strlen') ? mb_strlen($label,'UTF-8') : strlen($label);
+        if ($body === '' || $bodyLen > 1024 || $labelLen > 20 || !filter_var($url,FILTER_VALIDATE_URL)) return null;
+        return ['body'=>$body,'button_label'=>$label,'url'=>$url];
+    }
+
+    private function marksheetUrl($branch, $exam, $component, $enroll)
+    {
+        if (!in_array($component,['unit1','unit2','half_yearly','annual'],true)) return '';
+        $alias = '';
+        if ($this->db->table_exists('front_cms_setting')) {
+            $alias = trim((string)$this->db->select('url_alias')->get_where('front_cms_setting',['branch_id'=>(int)$branch])->row('url_alias'));
+        }
+        $segment = $alias !== '' ? $alias : (string)(int)$branch;
+        return base_url(rawurlencode($segment).'/weighted_exam_download/'.(int)$exam.'/'.rawurlencode($component).'/'.(int)$enroll);
+    }
 
     private function menu($key, $state, $step, $options, $heading='')
     {
@@ -116,6 +151,10 @@ class Whatsapp_exam_model extends CI_Model
             $lines[] = $subject['name'].' — '.(is_numeric($marks) ? rtrim(rtrim(number_format($marks,2,'.',''),'0'),'.') : '—');
         }
         $lines[] = "\n*".$copy['overall'].' • '.number_format($result['overall_percentage'],2).'%*';
+        if (!$final) {
+            $link = $this->marksheetUrl($branch,$exam,$selected,$enroll);
+            if ($link !== '') $lines[] = "\n📄 *".$copy['marksheet'].":*\n".$link;
+        }
         return implode("\n",$lines);
     }
 }

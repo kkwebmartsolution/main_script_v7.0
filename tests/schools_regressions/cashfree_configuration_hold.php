@@ -15,7 +15,7 @@ class Boundary extends Exception {} function access_denied(){throw new Boundary(
 class MemDb {
  public $writes=[],$reads=[],$where=[];
  function replace($t,$r){$this->writes[]=[$t,$r];return true;}
- function select($s){return $this;} function join(...$a){return $this;} function order_by(...$a){return $this;} function limit($n){return $this;}
+ function select($s){return $this;} function where(...$a){return $this;} function join(...$a){return $this;} function order_by(...$a){return $this;} function limit($n){return $this;}
  function get_where($t,$w){$this->reads[]=[$t,$w];$this->where=$w;return new Result($t,$w);} function get($t){return new Result($t,[]);}
  function __call($n,$a){throw new Exception('Unexpected DB write: '.$n);}
 }

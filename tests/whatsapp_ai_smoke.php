@@ -13,6 +13,7 @@ function verifyBot($ok,$name) {
 class TestSchoolBot extends Whatsapp_hook_model {
     public $sent = 0;
     public $last = '';
+    public $lastPayload = [];
     public $pages = [];
     public $phone = '919876543210';
     public $calls = 0;
@@ -44,6 +45,7 @@ class TestSchoolBot extends Whatsapp_hook_model {
         if ($path==='/messages') {
             verifyBot($this->db->where('status','sending')->where('payload IS NULL',null,false)->get('wa_ai_inbox')->num_rows()===1,'send boundary persisted');
             $this->last = $body['text'];
+            $this->lastPayload = $body;
             $this->pages[] = $this->last;
             verifyBot($body['to']==='+919876543210','verified destination');
             $this->sent++;
@@ -89,25 +91,27 @@ $db->query('INSERT INTO transport_stoppage_point VALUES (1,100)');
 $db->query("INSERT INTO parent VALUES (1,1,14,'98765 43210')");
 $bot = new TestSchoolBot();
 $wallet = new class extends Whatsapp_wallet_model {
-    public $amount = 100;
+    public $amount = '108.96';
+    public $udf2 = 'net_10000';
     public $status = 'PAID';
     protected function payuRequest($mode,$params) {
         $ref=$params['var1'];
         return ['status'=>1,'transaction_details'=>[$ref=>['txnid'=>$ref,'amt'=>$this->amount,
             'status'=>$this->status==='PAID'?'success':'pending','unmappedstatus'=>'captured',
-            'mihpayid'=>'test','udf1'=>'school_14','productinfo'=>'School AI Wallet']]];
+            'mihpayid'=>'test','udf1'=>'school_14','udf2'=>$this->udf2,'productinfo'=>'School AI Wallet']]];
     }
 };
 verifyBot(!$wallet->reserve(14,'empty'),'zero balance blocks send');
 $wallet->configure('production','mock','mock');
 $wallet->checkout(14,100,'9876543210','Test','test@example.com');
 $ref = $db->get('wa_ai_transactions')->row('reference');
-foreach ([[15,100,'PAID'],[14,99,'PAID'],[14,100,'ACTIVE']] as [$school,$amount,$status]) {
+foreach ([[15,'108.96','PAID'],[14,'100.00','PAID'],[14,'108.95','PAID'],[14,'108.96','ACTIVE']] as [$school,$amount,$status]) {
     $wallet->amount=$amount;
     $wallet->status=$status;
     try { $wallet->verifyOrder($school,$ref); verifyBot(false,'invalid payment'); }
     catch (RuntimeException $e) { verifyBot(!$wallet->balance(14),'invalid payment blocked'); }
 }
+$wallet->amount='108.96';
 $wallet->status='PAID';
 $wallet->verifyOrder(14,$ref);
 $wallet->verifyOrder(14,$ref);
@@ -271,7 +275,10 @@ $askExam('exam','*Student*');
 $askExam('2','Sam • Spring');
 $askExam('9','option number');
 $askExam('1','Math — 85');
-verifyBot(str_contains($bot->last,'English — 0') && str_contains($bot->last,'42.50%'),'zero score and published percentage');
+verifyBot(str_contains($bot->last,'English — 0') && str_contains($bot->last,'42.50%')
+    && ($bot->lastPayload['type']??'')==='cta_url'
+    && ($bot->lastPayload['button_label']??'')==='Download Marksheet'
+    && str_contains((string)($bot->lastPayload['url']??''),'/14/weighted_exam_download/1/unit1/60'),'zero score, published percentage, and CTA marksheet button');
 $askExam('1','start again');
 $db->query('UPDATE parent SET active=0');
 $db->query("UPDATE student SET mobileno='' WHERE id=3");

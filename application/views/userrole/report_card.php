@@ -6,6 +6,8 @@ $mobile_left_label = 'Dashboard';
 $mobile_right_href = base_url('dashboard');
 $mobile_right_label = 'Back to dashboard';
 $mobile_right_icon = 'fa-arrow-left';
+// Branch 17 presentation preference only; do not alter stored grades or result calculations.
+$showGrades = (int)($stu['branch_id'] ?? 0) !== 17;
 $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $mobile_page_title, 'mobile_active_page' => $mobile_active_page, 'mobile_left_icon' => $mobile_left_icon, 'mobile_left_label' => $mobile_left_label, 'mobile_right_href' => $mobile_right_href, 'mobile_right_label' => $mobile_right_label, 'mobile_right_icon' => $mobile_right_icon, 'mobile_hide_bottom_nav' => true));
 ?>
 <section class="panel student-results-page">
@@ -27,8 +29,8 @@ $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $m
 			<?php if (!empty($weighted_result_message)) { ?><div class="student-weighted-message"><?=html_escape($weighted_result_message)?></div><?php } ?>
 			<?php if (!empty($weighted_selected_result)) { $selectedResult = $weighted_selected_result; $resultRecord = isset($selectedResult['data']) && is_array($selectedResult['data']) ? $selectedResult['data'] : []; $resultSubjects = isset($resultRecord['subjects']) && is_array($resultRecord['subjects']) ? $resultRecord['subjects'] : []; ?>
 			<article class="student-weighted-result">
-				<div class="student-weighted-result-head"><div><small><?=($selectedResult['kind'] === 'final' ? 'Final weighted result' : html_escape(str_replace('_',' ', $selectedResult['component'])))?></small><h4><?=html_escape($selectedResult['exam_name'])?></h4></div><span class="<?=strtolower($selectedResult['result_status']) === 'pass' ? 'is-pass' : 'is-fail'?>"><?=html_escape(ucfirst($selectedResult['result_status']))?></span></div>
-				<div class="student-weighted-overall"><div><small>Overall</small><strong><?=number_format((float)$selectedResult['overall_percentage'],2)?>%</strong></div><div><small>Grade</small><strong><?=html_escape($selectedResult['result_label'] ?: '—')?></strong></div><div><small>Position</small><strong><?=!empty($selectedResult['class_position']) ? '#'.(int)$selectedResult['class_position'] : '—'?></strong></div></div>
+				<div class="student-weighted-result-head"><div><small><?=($selectedResult['kind'] === 'final' ? 'Final weighted result' : html_escape(str_replace('_',' ', $selectedResult['component'])))?></small><h4><?=html_escape($selectedResult['exam_name'])?></h4></div><?php if ($showGrades) { ?><span class="<?=strtolower($selectedResult['result_status']) === 'pass' ? 'is-pass' : 'is-fail'?>"><?=html_escape(ucfirst($selectedResult['result_status']))?></span><?php } ?></div>
+				<div class="student-weighted-overall"<?=$showGrades ? '' : ' style="grid-template-columns:1fr 1fr"'?>><div><small>Overall</small><strong><?=number_format((float)$selectedResult['overall_percentage'],2)?>%</strong></div><?php if ($showGrades) { ?><div><small>Grade</small><strong><?=html_escape($selectedResult['result_label'] ?: '—')?></strong></div><?php } ?><div><small>Position</small><strong><?=!empty($selectedResult['class_position']) ? '#'.(int)$selectedResult['class_position'] : '—'?></strong></div></div>
 				<div class="student-weighted-subjects"><?php foreach ($resultSubjects as $resultSubject) { $subjectCalc = isset($resultSubject['result']) ? $resultSubject['result'] : []; ?>
 					<div class="student-weighted-subject"><strong><?=html_escape(isset($resultSubject['name']) ? $resultSubject['name'] : 'Subject')?></strong><?php if ($selectedResult['kind'] === 'final') { ?><span>Weighted score <b><?=isset($subjectCalc['display_score']) && $subjectCalc['display_score'] !== null ? html_escape($subjectCalc['display_score']) : '—'?></b></span><?php $details = isset($subjectCalc['details']) ? $subjectCalc['details'] : []; $parts=[]; foreach (['final_unit'=>'Unit tests','half_yearly'=>'Half-yearly','annual'=>'Annual'] as $key=>$label) if (isset($details[$key]['weighted']) && $details[$key]['weighted'] !== null) $parts[]=$label.': '.number_format((float)$details[$key]['weighted'],2); if ($parts) { ?><small><?=html_escape(implode(' · ', $parts))?></small><?php } } else { $obtained=isset($subjectCalc['obtained'])?$subjectCalc['obtained']:null; $full=isset($subjectCalc['full_marks'])?$subjectCalc['full_marks']:null; ?><span>Marks <b><?=$obtained === null ? '—' : number_format((float)$obtained,2) . ' / ' . number_format((float)$full,2)?></b></span><span>Percentage <b><?=isset($subjectCalc['percentage']) && $subjectCalc['percentage'] !== null ? number_format((float)$subjectCalc['percentage'],2).'%' : '—'?></b></span><?php } ?></div>
 				<?php } ?></div>
@@ -150,11 +152,11 @@ $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $m
 								<?php if ($getExam['type_id'] == 1) { ?>
 									<th>Total</th>
 								<?php } elseif($getExam['type_id'] == 2) { ?>
-									<th>Grade</th>
+									<?php if ($showGrades) { ?><th>Grade</th><?php } ?>
 									<th>Point</th>
 								<?php } elseif ($getExam['type_id'] == 3) { ?>
 									<th>Total</th>
-									<th>Grade</th>
+									<?php if ($showGrades) { ?><th>Grade</th><?php } ?>
 									<th>Point</th>
 								<?php } ?>
 								</tr>
@@ -162,6 +164,9 @@ $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $m
 							<tbody>
 							<?php
 							$colspan = count($markDistribution) + 1;
+							if (!$showGrades && $getExam['type_id'] == 3) {
+								$colspan += 1;
+							}
 							$total_grade_point = 0;
 							$grand_obtain_marks = 0;
 							$grand_full_marks = 0;
@@ -202,10 +207,12 @@ $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $m
 										<?php 
 											if ($row['get_abs'] == 'on') {
 												echo 'Absent';
-											} else {
+											} elseif ($showGrades) {
 												$percentage_grade = ($obtained_mark * 100) / $fullMark;
 												$grade = $this->exam_model->get_grade($percentage_grade, $getExam['branch_id']);
 												echo $grade['name'];
+											} else {
+												echo $obtained_mark . '/' . $fullMark;
 											}
 										?>
 									</td>
@@ -222,15 +229,15 @@ $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $m
 									$grade = $this->exam_model->get_grade($percentage_grade, $getExam['branch_id']);
 									$total_grade_point += $grade['grade_point'];
 									?>
-									<td valign="middle"><?=$grade['name']?></td>
+									<?php if ($showGrades) { ?><td valign="middle"><?=$grade['name']?></td><?php } ?>
 									<td valign="middle"><?=number_format($grade['grade_point'], 2, '.', '')?></td>
 								<?php } if ($getExam['type_id'] == 3) {
-									$colspan += 2;
+									if ($showGrades) $colspan += 2;
 									$percentage_grade = ($total_obtain_marks * 100) / $total_full_marks;
 									$grade = $this->exam_model->get_grade($percentage_grade, $getExam['branch_id']);
 									$total_grade_point += $grade['grade_point'];
 									?>
-									<td valign="middle"><?=$grade['name']?></td>
+									<?php if ($showGrades) { ?><td valign="middle"><?=$grade['name']?></td><?php } ?>
 									<td valign="middle"><?=number_format($grade['grade_point'], 2, '.', '')?></td>
 								<?php } ?>
 								</tr>
@@ -256,14 +263,14 @@ $this->load->view('userrole/_mobile_navigation', array('mobile_page_title' => $m
 							<?php } if ($getExam['type_id'] == 2) { ?>
 								<tr class="text-weight-semibold">
 									<td valign="top" >GPA :</td>
-									<td valign="top" colspan="<?=$colspan+1?>"><?=number_format(($total_grade_point / count($getMarksList)), 2, '.', '')?></td>
+									<td valign="top" colspan="<?=$showGrades ? $colspan+1 : $colspan?>"><?=number_format(($total_grade_point / count($getMarksList)), 2, '.', '')?></td>
 								</tr>
 							<?php } if ($getExam['type_id'] == 3) { ?>
 								<tr class="text-weight-semibold">
 									<td valign="top" >GPA :</td>
 									<td valign="top" colspan="<?=$colspan?>"><?=number_format(($total_grade_point / count($getMarksList)), 2, '.', '')?></td>
 								</tr>
-							<?php } if ($getExam['type_id'] == 1 || $getExam['type_id'] == 3) { ?>
+							<?php } if ($showGrades && ($getExam['type_id'] == 1 || $getExam['type_id'] == 3)) { ?>
 								<tr class="text-weight-semibold">
 									<td valign="top" >RESULT :</td>
 									<td valign="top" colspan="<?=$colspan?>"><?=$result_status == 0 ? 'Fail' : 'Pass'; ?></td>

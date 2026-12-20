@@ -27,6 +27,8 @@ if (!empty($student_array)) {
 
 		$rankDetail = $this->db->where(array('exam_id ' => $examID, 'enroll_id  ' => $student['enrollID']))->get('exam_rank')->row();
 		$getExam = $this->db->where(array('id' => $examID))->get('exam')->row_array();
+		// Branch 17 presentation preference only; do not alter stored grades or result calculations.
+		$showGrades = (int)($getExam['branch_id'] ?? $branchID ?? 0) !== 17;
 		$schoolYear = get_type_name_by_id('schoolyear', $sessionID, 'school_year');
 
 		$extendsData = [];
@@ -55,16 +57,16 @@ if (!empty($student_array)) {
 				<?php if ($getExam['type_id'] == 1) { ?>
 					<th>Total</th>
 				<?php } elseif($getExam['type_id'] == 2) { ?>
-					<th>Grade</th>
+					<?php if ($showGrades) { ?><th>Grade</th><?php } ?>
 					<th>Point</th>
-<?php if ($marksheet_template['remark'] == 1) { ?>
+<?php if ($showGrades && $marksheet_template['remark'] == 1) { ?>
 					<th>Remark</th>
 <?php } ?>
 				<?php } elseif ($getExam['type_id'] == 3) { ?>
 					<th>Total</th>
-					<th>Grade</th>
+					<?php if ($showGrades) { ?><th>Grade</th><?php } ?>
 					<th>Point</th>
-<?php if ($marksheet_template['remark'] == 1) { ?>
+<?php if ($showGrades && $marksheet_template['remark'] == 1) { ?>
 					<th>Remark</th>
 <?php } ?>
 				<?php } ?>
@@ -117,10 +119,12 @@ if (!empty($student_array)) {
 						<?php 
 							if ($row['get_abs'] == 'on') {
 								echo 'Absent';
-							} else {
+							} elseif ($showGrades) {
 								$percentage_grade = ($obtained_mark * 100) / $fullMark;
 								$grade = $this->exam_model->get_grade($percentage_grade, $getExam['branch_id']);
 								echo $grade['name'];
+							} else {
+								echo $obtained_mark . '/' . $fullMark;
 							}
 						?>
 					</td>
@@ -133,25 +137,25 @@ if (!empty($student_array)) {
 				<?php if($getExam['type_id'] == 1 || $getExam['type_id'] == 3) { ?>
 					<td valign="middle"><?=$total_obtain_marks . "/" . $total_full_marks?></td>
 				<?php } if($getExam['type_id'] == 2) { 
-					$colspan += 1;
+					if ($showGrades) $colspan += 1;
 					$percentage_grade = ($total_obtain_marks * 100) / $total_full_marks;
 					$grade = $this->exam_model->get_grade($percentage_grade, $getExam['branch_id']);
 					$total_grade_point += $grade['grade_point'];
 					?>
-					<td valign="middle"><?=$grade['name']?></td>
+					<?php if ($showGrades) { ?><td valign="middle"><?=$grade['name']?></td><?php } ?>
 					<td valign="middle"><?=number_format($grade['grade_point'], 2, '.', '')?></td>
-<?php if ($marksheet_template['remark'] == 1) { ?>
+<?php if ($showGrades && $marksheet_template['remark'] == 1) { ?>
 					<td valign="middle"><?=$grade['remark']?></td>
 <?php } ?>
 				<?php } if ($getExam['type_id'] == 3) {
-					$colspan += 2;
+					$colspan += $showGrades ? 2 : 1;
 					$percentage_grade = ($total_obtain_marks * 100) / $total_full_marks;
 					$grade = $this->exam_model->get_grade($percentage_grade, $getExam['branch_id']);
 					$total_grade_point += $grade['grade_point'];
 					?>
-					<td valign="middle"><?=$grade['name']?></td>
+					<?php if ($showGrades) { ?><td valign="middle"><?=$grade['name']?></td><?php } ?>
 					<td valign="middle"><?=number_format($grade['grade_point'], 2, '.', '')?></td>
-<?php if ($marksheet_template['remark'] == 1) { ?>
+<?php if ($showGrades && $marksheet_template['remark'] == 1) { ?>
 					<td valign="middle"><?=$grade['remark']?></td>
 <?php } ?>
 				<?php } ?>
@@ -180,14 +184,14 @@ if (!empty($student_array)) {
 			<?php } if ($getExam['type_id'] == 2) { ?>
 				<tr>
 					<th valign="top" >GPA :</th>
-					<td valign="top" colspan="<?=$colspan+1?>"><?=number_format(($total_grade_point / count($getMarksList)), 2, '.', '')?></td>
+					<td valign="top" colspan="<?=$showGrades ? $colspan+1 : $colspan?>"><?=number_format(($total_grade_point / count($getMarksList)), 2, '.', '')?></td>
 				</tr>
 			<?php } if ($getExam['type_id'] == 3) { ?>
 				<tr>
 					<th valign="top" >GPA :</th>
 					<td valign="top" colspan="<?=$colspan?>"><?=number_format(($total_grade_point / count($getMarksList)), 2, '.', '')?></td>
 				</tr>
-			<?php } if ($getExam['type_id'] == 1 || $getExam['type_id'] == 3) { ?>
+			<?php } if ($showGrades && ($getExam['type_id'] == 1 || $getExam['type_id'] == 3)) { ?>
 <?php if ($marksheet_template['result'] == 1) { ?>
 				<tr>
 					<th valign="top" >RESULT :</th>
@@ -233,7 +237,7 @@ if ($marksheet_template['attendance_percentage'] == 1) {
 <?php } ?>
 			</div>
 	<?php
-	if ($marksheet_template['grading_scale'] == 1) {
+	if ($showGrades && $marksheet_template['grading_scale'] == 1) {
 		if ($getExam['type_id'] != 1) {
 			?>
 			<div style="width: 48%; float: right;">

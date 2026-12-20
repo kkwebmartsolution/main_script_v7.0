@@ -391,7 +391,25 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             if (!$wallet->reserve($branch,$ref)) return 'low balance';
             $sent = null;
             try {
-                $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$page]);
+                $cta = null;
+                if (class_exists('Whatsapp_exam_model',false) || is_file(APPPATH.'models/Whatsapp_exam_model.php')) {
+                    require_once APPPATH.'models/Whatsapp_exam_model.php';
+                    $cta = Whatsapp_exam_model::extractMarksheetCta($page);
+                }
+                if ($cta !== null) {
+                    try {
+                        $sent = $this->request($wa,'/messages','POST',[
+                            'type'=>'cta_url','to'=>$phone,'text'=>$cta['body'],
+                            'button_label'=>$cta['button_label'],'url'=>$cta['url'],
+                        ]);
+                    } catch (RuntimeException $e) {
+                        // Fall back cleanly to plain text + clickable link if wacrm hasn't deployed cta_url yet.
+                        if ($e->getCode() !== 400) throw $e;
+                        $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$page]);
+                    }
+                } else {
+                    $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$page]);
+                }
             } finally {
                 $wallet->finishSend($branch,$ref,!empty($sent['message_id']));
             }

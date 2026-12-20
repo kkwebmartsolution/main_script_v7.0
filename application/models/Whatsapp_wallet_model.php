@@ -5,8 +5,114 @@ require_once APPPATH.'models/Whatsapp_ai_model.php';
 class Whatsapp_wallet_model extends Whatsapp_ai_model
 {
     const PRICE = 25;
+    // PayU fee (2% + 18% GST on 2%) = 2.36%; bank settlement deduction = 6%.
+    const PAYU_FEE_RATE = 0.0236;
+    const SETTLEMENT_FEE_RATE = 0.06;
+    const CONVENIENCE_FEE_LABEL = 'Gateway & Settlement Charges';
+    // Server-side discount codes. Never expose these values in views or client-side JS.
+    const COUPONS = [
+        'J-20' => ['percent' => 20, 'max_rupees' => 99999, 'one_time' => true],
+        'NEWONE100' => ['percent' => 100, 'max_rupees' => 100, 'one_time' => true],
+    ];
     // Wallet top-ups and 25-paise reply billing explicitly authorized.
     const BILLING_ENABLED = true;
+
+    public static function chargeBreakdown($rupees, $discountPercent = 0)
+    {
+        if (!is_scalar($rupees) || !preg_match('/^[1-9][0-9]{0,4}$/D',(string)$rupees))
+            throw new RuntimeException('Enter whole rupees (1–99,999).');
+        if (!is_int($discountPercent) || $discountPercent < 0 || $discountPercent > 100)
+            throw new RuntimeException('Invalid discount percentage.');
+        $netPaise = 100 * (int)$rupees;
+        $discountPaise = (int)round(($netPaise * $discountPercent) / 100);
+        $discountedBasePaise = max(0,$netPaise - $discountPaise);
+        if ($discountedBasePaise === 0) {
+            $payablePaise = 0;
+            $feePaise = 0;
+        } else {
+            $divisor = (1 - self::PAYU_FEE_RATE) * (1 - self::SETTLEMENT_FEE_RATE);
+            // Round up to the nearest paisa so net bank settlement never falls short.
+            $payablePaise = (int)ceil(round($discountedBasePaise / $divisor,6));
+            $feePaise = $payablePaise - $discountedBasePaise;
+        }
+        return [
+            'net_paise' => $netPaise,
+            'discount_percent' => $discountPercent,
+            'discount_paise' => $discountPaise,
+            'discounted_base_paise' => $discountedBasePaise,
+            'fee_paise' => $feePaise,
+            'payable_paise' => $payablePaise,
+            'net_amount' => number_format($netPaise / 100,2,'.',''),
+            'discount_amount' => number_format($discountPaise / 100,2,'.',''),
+            'fee_amount' => number_format($feePaise / 100,2,'.',''),
+            'payable_amount' => number_format($payablePaise / 100,2,'.',''),
+        ];
+    }
+
+    private static function normalizeCoupon($code)
+    {
+        if (!is_string($code)) return '';
+        $normalized = strtoupper(trim($code));
+        return strlen($normalized) <= 32 ? $normalized : '__INVALID__';
+    }
+
+    private static function couponClaimRef($branch, $code)
+    {
+        $slug = strtolower(preg_replace('/[^a-zA-Z0-9]/','',$code));
+        return 'cpn_'.$slug.'_b'.(int)$branch;
+    }
+
+    private function couponUsed($branch, $code)
+    {
+        $ref = self::couponClaimRef($branch,$code);
+        return (bool)$this->db->select('id')->get_where('wa_ai_transactions',['reference'=>$ref])->row('id');
+    }
+
+    public function previewCoupon($branch, $amount, $couponCode)
+    {
+        $this->requireBilling();
+        if (!is_scalar($amount) || !preg_match('/^[1-9][0-9]{0,4}$/D',(string)$amount))
+            throw new RuntimeException('Enter whole rupees (1–99,999).');
+        $code = self::normalizeCoupon($couponCode);
+        if ($code === '' || !isset(self::COUPONS[$code]))
+            throw new RuntimeException('Invalid discount code.');
+        $rule = self::COUPONS[$code];
+        if ((int)$amount > $rule['max_rupees'])
+            throw new RuntimeException('This discount code is valid for up to ₹'.number_format($rule['max_rupees']).' only.');
+        if ($rule['one_time'] && $this->couponUsed($branch,$code))
+            throw new RuntimeException('This discount code has already been used for this school.');
+        return self::chargeBreakdown($amount,$rule['percent']) + ['code' => $code];
+    }
+
+    private function redeemCoupon($branch, $amount, $couponCode)
+    {
+        $preview = $this->previewCoupon($branch,$amount,$couponCode);
+        if ($preview['payable_paise'] !== 0)
+            throw new RuntimeException('This discount code requires online payment.');
+        $claimRef = self::couponClaimRef($branch,$preview['code']);
+        $credited = $this->atomic(function () use ($branch,$claimRef,$preview) {
+            if (!$this->db->query('INSERT IGNORE INTO wa_ai_transactions (branch_id,reference,paise,state,mode) VALUES (?,?,?,?,?)',
+                [$branch,$claimRef,$preview['net_paise'],'credited','coupon'])) return false;
+            if ($this->db->affected_rows() !== 1) return false;
+            return $this->db->query('INSERT INTO wa_ai_wallet(branch_id,paise) VALUES (?,?)
+                ON DUPLICATE KEY UPDATE paise=paise+VALUES(paise)',[$branch,$preview['net_paise']]);
+        });
+        if (!$credited) throw new RuntimeException('This discount code has already been used for this school.');
+        return [
+            'credited' => true,
+            'reference' => $claimRef,
+            'summary' => $preview,
+            'message' => 'Discount applied! ₹'.$preview['net_amount'].' credited to this wallet.',
+        ];
+    }
+
+    private static function rupeesToPaise($amount)
+    {
+        if (!is_scalar($amount)) return null;
+        $value = trim((string)$amount);
+        if (!preg_match('/^([0-9]{1,6})(?:\.([0-9]{1,2}))?$/D',$value,$match)) return null;
+        return ((int)$match[1]) * 100 + (int)str_pad($match[2] ?? '',2,'0',STR_PAD_RIGHT);
+    }
 
     public function billingEnabled() { return self::BILLING_ENABLED; }
     private function requireBilling()
@@ -143,9 +249,20 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
         return $values;
     }
 
-    public function checkout($branch,$amount,$phone,$name='',$email='')
+    public function checkout($branch,$amount,$phone,$name='',$email='',$couponCode='')
     {
         $this->requireBilling();
+        $code = self::normalizeCoupon($couponCode);
+        $appliedCode = '';
+        $charges = null;
+        if ($code !== '') {
+            $charges = $this->previewCoupon($branch,$amount,$code);
+            // 100% discount skips the payment gateway and credits atomically once per school.
+            if ($charges['payable_paise'] === 0) {
+                return $this->redeemCoupon($branch,$amount,$code);
+            }
+            $appliedCode = $charges['code'];
+        }
         $mode = $this->gatewayMode();
         if (!$mode) throw new RuntimeException('Ask the superadmin to set up PayU.');
         [$key,$salt] = $this->payuKeys($mode);
@@ -155,16 +272,18 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
         if (!is_string($name) || !preg_match("/^[\\p{L}][\\p{L}\\p{M} .'-]{0,59}$/uD",$name)
             || !is_string($email) || strlen($email)>100 || !filter_var($email,FILTER_VALIDATE_EMAIL))
             throw new RuntimeException('Enter the payer’s first name and a valid email address.');
+        if ($charges === null) $charges = self::chargeBreakdown($amount);
         $url = base_url('whatsapp_ai/payu_return');
         $ref = 'pu'.bin2hex(random_bytes(9));
-        $fields = ['key'=>$key,'txnid'=>$ref,'amount'=>$amount.'.00','productinfo'=>'School AI Wallet',
+        $fields = ['key'=>$key,'txnid'=>$ref,'amount'=>$charges['payable_amount'],'productinfo'=>'School AI Wallet',
             'firstname'=>trim($name),'email'=>$email,'phone'=>$phone,'udf1'=>'school_'.$branch,
-            'surl'=>$url,'furl'=>$url,'curl'=>$url];
+            'udf2'=>'net_'.$charges['net_paise'],'surl'=>$url,'furl'=>$url,'curl'=>$url];
+        if ($appliedCode !== '') $fields['udf3'] = 'cpn_'.$appliedCode;
         $fields['hash'] = hash('sha512',$key.'|'.implode('|',self::signedFields($fields)).'||||||'.$salt);
         if (!$this->db->insert('wa_ai_transactions',['branch_id'=>$branch,'reference'=>$ref,
-            'state'=>'pending','mode'=>$mode,'paise'=>100*(int)$amount])) throw new RuntimeException('Order creation failed.');
+            'state'=>'pending','mode'=>$mode,'paise'=>$charges['net_paise']])) throw new RuntimeException('Order creation failed.');
         return ['payu_url'=>$mode==='production'?'https://secure.payu.in/_payment':'https://test.payu.in/_payment',
-            'payu_fields'=>$fields];
+            'payu_fields'=>$fields,'summary'=>$charges + ($appliedCode!==''?['code'=>$appliedCode]:[])];
     }
 
     protected function payuRequest($mode,$params)
@@ -213,10 +332,33 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
             || ($payment['unmappedstatus']??'')!=='captured' || empty($payment['mihpayid']))
             throw new RuntimeException('PayU payment not confirmed. Check payment status and verify again before paying twice.');
         $amount = $payment['transaction_amount'] ?? $payment['amt'] ?? null;
+        $paidPaise = self::rupeesToPaise($amount);
+        $netPaise = (int)$row['paise'];
+        $udf2 = (string)($payment['udf2'] ?? '');
+        $udf3 = (string)($payment['udf3'] ?? '');
+        $couponCode = '';
+        if ($udf3 !== '') {
+            if (strpos($udf3,'cpn_') !== 0) throw new RuntimeException('PayU order details mismatch.');
+            $couponCode = substr($udf3,4);
+            $rule = self::COUPONS[$couponCode] ?? null;
+            if (!$rule || $rule['percent'] >= 100 || $netPaise <= 0 || $netPaise % 100 !== 0
+                || ($netPaise / 100) > $rule['max_rupees']) {
+                throw new RuntimeException('PayU order details mismatch.');
+            }
+            $expectedPayable = self::chargeBreakdown((int)($netPaise / 100),$rule['percent'])['payable_paise'];
+            $amountMatches = ($udf2 === 'net_'.$netPaise && $paidPaise === $expectedPayable);
+        } else {
+            $expectedPayable = ($netPaise > 0 && $netPaise % 100 === 0 && $netPaise <= 9999900)
+                ? self::chargeBreakdown((int)($netPaise / 100))['payable_paise']
+                : null;
+            // New orders carry udf2=net_<paise> and pay the fee-inclusive total; legacy pending orders have empty udf2.
+            $amountMatches = ($udf2 === 'net_'.$netPaise && $expectedPayable !== null && $paidPaise === $expectedPayable)
+                || ($udf2 === '' && $paidPaise === $netPaise);
+        }
         if (($payment['txnid']??'')!==$ref || ($payment['udf1']??'')!=='school_'.$row['branch_id']
             || ($payment['productinfo']??'')!=='School AI Wallet' || ($payment['currency']??'INR')!=='INR'
-            || !is_numeric($amount) || !preg_match('/^[0-9]{1,5}(?:[.]0{1,2})?$/D',(string)$amount)
-            || (int)$amount*100!==(int)$row['paise']) throw new RuntimeException('PayU order details mismatch.');
+            || $paidPaise === null || !$amountMatches) throw new RuntimeException('PayU order details mismatch.');
+        return $couponCode;
     }
 
     public function verifyOrder($branch,$ref)
@@ -229,8 +371,9 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
         if ($row['state']==='test paid') return 'Sandbox payment verified. No real balance added.';
         if ($row['state']!=='pending') return 'Order already processed.';
         if (!in_array($row['mode'],['sandbox','production'],true)) throw new RuntimeException('Invalid payment mode.');
+        $usedCoupon = '';
         if (substr($ref,0,2)==='pu') {
-            $this->verifyPayu($row);
+            $usedCoupon = $this->verifyPayu($row);
         } else {
             $order = $this->cashfree($row['mode'],'/'.$ref);
             if (($order['order_id']??'')!==$ref || ($order['order_currency']??'')!=='INR'
@@ -240,7 +383,20 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
             if (($order['order_status']??'')!=='PAID') throw new RuntimeException('Payment not confirmed. Verify again after payment.');
         }
         $test = $row['mode']==='sandbox';
-        $this->settle($branch,$ref,'pending',$test?'test paid':'credited',$test?0:(int)$row['paise']);
+        if ($usedCoupon !== '' && !$test && (self::COUPONS[$usedCoupon]['one_time'] ?? false)) {
+            $claimRef = self::couponClaimRef($branch,$usedCoupon);
+            $this->atomic(function () use ($branch,$ref,$row,$claimRef) {
+                $this->db->update('wa_ai_transactions',['state'=>'credited'],
+                    ['branch_id'=>$branch,'reference'=>$ref,'state'=>'pending']);
+                if ($this->db->affected_rows() !== 1) return false;
+                if (!$this->db->query('INSERT INTO wa_ai_wallet(branch_id,paise) VALUES (?,?)
+                    ON DUPLICATE KEY UPDATE paise=paise+VALUES(paise)',[$branch,(int)$row['paise']])) return false;
+                return (bool)$this->db->query('INSERT IGNORE INTO wa_ai_transactions (branch_id,reference,paise,state,mode) VALUES (?,?,0,?,?)',
+                    [$branch,$claimRef,'coupon used','coupon']);
+            });
+        } else {
+            $this->settle($branch,$ref,'pending',$test?'test paid':'credited',$test?0:(int)$row['paise']);
+        }
         return $test?'Sandbox payment verified. No real balance added.':'Payment verified.';
     }
 }
