@@ -16,10 +16,14 @@
                 </form>
             <?php } else { ?>
                 <div class="alert alert-<?=$wallet_balance<25?'warning':'info'?>">
-                    <a class="pull-right" href="<?=base_url('school_settings/wallet?branch_id='.(int)$branch_id)?>">Open wallet &amp; top up</a>
+                    <a class="pull-right" href="<?=base_url('school_settings/wallet?branch_id='.(int)$branch_id)?>">Open wallet</a>
                     <strong>Wallet &#8377;<?=number_format($wallet_balance/100,2)?></strong>
-                    <br>Meta &amp; AI charges are separate. Each outgoing AI message costs &#8377;0.25, including each part of a long reply.
-                    <?php if ($wallet_balance<25) { ?><br>Replies are paused until you top up.<?php } ?>
+                    <?php if (Whatsapp_wallet_model::BILLING_ENABLED) { ?>
+                        <br>&#8377;0.25 per outgoing AI assistant message. Meta and AI provider charges are separate.
+                        <?php if ($wallet_balance<Whatsapp_wallet_model::PRICE) { ?><br><strong>Replies are paused. Top up your wallet to resume.</strong><?php } ?>
+                    <?php } else { ?>
+                        <br>Wallet billing and top-ups await explicit activation approval. Existing AI opt-ins continue without wallet charges.
+                    <?php } ?>
                 </div>
                 <p><strong><?=html_escape($school['name'])?></strong> &middot; These credentials apply only to the AI assistant.</p>
                 <p class="text-muted">Leave a key blank to keep the saved value. Tests use the entered key first and do not save changes.</p>

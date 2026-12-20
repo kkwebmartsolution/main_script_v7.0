@@ -187,7 +187,7 @@
                 $this->load->model('Whatsapp_wallet_model','waWallet');
             ?>
             <li><a class="header-menu-icon" style="width:auto!important;min-width:36px;padding:0 8px;gap:5px;white-space:nowrap" title="WhatsApp AI wallet" href="<?=base_url('school_settings/wallet?branch_id='.$navBranch)?>">
-                <i class="fas fa-wallet"></i> <?=$navBranch?'&#8377;'.number_format($this->waWallet->balance($navBranch)/100,2):'Wallet'?>
+                <i class="fas fa-wallet"></i> <?=$navBranch?'&#8377;'.number_format(get_instance()->waWallet->balance($navBranch)/100,2):'Wallet'?>
             </a></li>
             <?php } ?>
 			<!-- AI Assistant Button -->

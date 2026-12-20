@@ -5,6 +5,14 @@ require_once APPPATH.'models/Whatsapp_ai_model.php';
 class Whatsapp_wallet_model extends Whatsapp_ai_model
 {
     const PRICE = 25;
+    // Wallet top-ups and 25-paise reply billing explicitly authorized.
+    const BILLING_ENABLED = true;
+
+    public function billingEnabled() { return self::BILLING_ENABLED; }
+    private function requireBilling()
+    {
+        if (!self::BILLING_ENABLED) throw new RuntimeException('Wallet billing and top-ups are awaiting explicit activation approval. Existing AI opt-ins continue without wallet charges.');
+    }
 
     public function balance($branch)
     {
@@ -32,12 +40,15 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
 
     public function reserve($branch,$ref)
     {
+        $this->requireBilling();
         return $this->atomic(function () use ($branch,$ref) {
             $this->db->query('UPDATE wa_ai_wallet SET paise=paise-? WHERE branch_id=? AND paise>=?',
                 [self::PRICE,$branch,self::PRICE]);
             if ($this->db->affected_rows() !== 1) return false;
-            return $this->db->insert('wa_ai_transactions',['branch_id'=>$branch,'reference'=>$ref,
-                'paise'=>-self::PRICE,'state'=>'reserved']);
+            // Duplicate replay must roll back the debit, not raise a DB debug error.
+            if (!$this->db->query('INSERT IGNORE INTO wa_ai_transactions (branch_id,reference,paise,state) VALUES (?,?,?,?)',
+                [$branch,$ref,-self::PRICE,'reserved'])) return false;
+            return $this->db->affected_rows() === 1;
         });
     }
 
@@ -55,6 +66,7 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
 
     public function finishSend($branch,$ref,$accepted)
     {
+        $this->requireBilling();
         return $this->settle($branch,$ref,'reserved',$accepted?'sent':'refunded',$accepted?0:self::PRICE);
     }
 
@@ -65,6 +77,7 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
 
     public function configure($mode,$app,$secret)
     {
+        // Saving encrypted gateway configuration does not activate payments or charges.
         if (!in_array($mode,['sandbox','production'],true) || !is_string($app) || !is_string($secret)
             || !preg_match('/^[!-~]{1,255}$/D',$app) || !preg_match('/^[!-~]{1,255}$/D',$secret)) {
             throw new RuntimeException('Enter both Cashfree keys and select a mode.');
@@ -76,6 +89,8 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
 
     protected function cashfree($mode,$path,$body=null)
     {
+        $this->requireBilling();
+        if (!in_array($mode,['sandbox','production'],true)) throw new RuntimeException('Invalid Cashfree mode.');
         $config = $this->db->get_where('wa_ai_cashfree',['id'=>1,'mode'=>$mode])->row_array();
         if (!$config) throw new RuntimeException('Cashfree is unavailable for this mode.');
         [$app,$secret] = json_decode($this->open($config['credentials'],'wallet:'.$mode),true);
@@ -110,8 +125,10 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
 
     public function checkout($branch,$amount,$phone)
     {
+        $this->requireBilling();
         $mode = $this->gatewayMode();
         if (!$mode) throw new RuntimeException('Ask the superadmin to set up Cashfree.');
+        if (!in_array($mode,['sandbox','production'],true)) throw new RuntimeException('Invalid Cashfree mode.');
         if (!preg_match('/^[1-9][0-9]{0,4}$/D',(string)$amount) || !preg_match('/^[6-9][0-9]{9}$/D',(string)$phone))
             throw new RuntimeException('Enter whole rupees (1–99,999) and a 10-digit Indian mobile number.');
         $ref = 'wa_'.bin2hex(random_bytes(16));
@@ -127,12 +144,15 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
 
     public function verifyOrder($branch,$ref)
     {
+        $this->requireBilling();
         if (!is_string($ref) || !preg_match('/^wa_[a-f0-9]{32}$/D',$ref)) throw new RuntimeException('Invalid order.');
         $row = $this->db->get_where('wa_ai_transactions',['branch_id'=>$branch,'reference'=>$ref])->row_array();
         if (!$row) throw new RuntimeException('Order not found.');
         if ($row['state']!=='pending') return 'Order already processed.';
+        if (!in_array($row['mode'],['sandbox','production'],true)) throw new RuntimeException('Invalid Cashfree mode.');
         $order = $this->cashfree($row['mode'],'/'.$ref);
         if (($order['order_id']??'')!==$ref || ($order['order_currency']??'')!=='INR'
+            || ($order['customer_details']['customer_id']??'')!=='school_'.$branch
             || !is_numeric($order['order_amount']??null) || (float)$order['order_amount'] !== (float)$row['paise']/100.0)
             throw new RuntimeException('Order details mismatch.');
         if (($order['order_status']??'')!=='PAID') throw new RuntimeException('Payment not confirmed. Verify again after payment.');

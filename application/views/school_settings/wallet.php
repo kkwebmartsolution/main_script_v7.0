@@ -1,4 +1,8 @@
-<?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
+<?php defined('BASEPATH') or exit('No direct script access allowed');
+// Resolve locally: upstream controllers do not pass a billing flag to this view.
+$billing_enabled = Whatsapp_wallet_model::BILLING_ENABLED;
+?>
+<?php if (!$billing_enabled) { ?><div class="alert alert-warning">Wallet billing and top-ups await explicit activation approval. Existing opted-in AI replies continue without wallet deductions. Balances are preserved; no credit has been added.</div><?php } ?>
 <?php if ($notice) { ?><div class="alert alert-success"><?=html_escape($notice)?></div><?php } ?>
 <?php if ($error) { ?><div class="alert alert-danger"><?=html_escape($error)?></div><?php } ?>
 <?php if ($super) { ?>
@@ -57,9 +61,11 @@
         Available balance
         <h2 class="text-primary wa-total">&#8377;<?=number_format($balance/100,2)?></h2>
         <p><?=number_format(intdiv($balance,25))?> messages at &#8377;0.25 each. Meta and AI charges are separate.</p>
-        <?php if ($balance<25) { ?><p class="text-danger">Top up to resume WhatsApp AI replies.</p><?php } ?>
+        <?php if ($billing_enabled && $balance<25) { ?><p class="text-danger">Top up to resume WhatsApp AI replies.</p><?php } ?>
         <hr>
-        <?php if (!$mode) { ?>
+        <?php if (!$billing_enabled) { ?>
+            Top-ups are not activated.
+        <?php } elseif (!$mode) { ?>
             <?=$super?'Set up Cashfree below to enable top-ups.':'Ask the superadmin to configure Cashfree to enable top-ups.'?>
         <?php } else { ?>
             <?php if ($mode==='sandbox') { ?><div class="alert alert-warning">Sandbox payments are for testing only. They do not add funds.</div>
@@ -83,6 +89,7 @@
     <header class="panel-heading"><h4 class="panel-title"><i class="fas fa-lock"></i> Cashfree settings</h4></header>
     <div class="panel-body">
         <p>Applies to all schools. <?= $mode?'Saving replaces both existing keys.':'Enter your Cashfree Payment Gateway credentials.'?></p>
+        <?php if (!$billing_enabled) { ?><p class="text-muted">Superadmin can save Cashfree configuration now; payments and wallet charges remain disabled until separately approved. Saving settings does not activate top-ups or change balances.</p><?php } ?>
         <?=form_open($url,['autocomplete'=>'off'])?>
         <input type="hidden" name="action" value="configure">
         <div class="form-group"><label for="cfmode">Environment</label>
@@ -134,7 +141,7 @@ document.getElementById('wa-search').addEventListener('input', function () {
 </script>
 <?php } ?>
 <?php if ($school) { ?>
-<?php if ($pending) { ?>
+<?php if ($billing_enabled && $pending) { ?>
 <section class="panel">
     <header class="panel-heading"><h4 class="panel-title">Pending top-ups</h4></header>
     <div class="panel-body" style="max-height:220px;overflow:auto">
