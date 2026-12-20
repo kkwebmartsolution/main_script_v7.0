@@ -62,7 +62,10 @@
         <?php if (!$mode) { ?>
             <?=$super?'Set up Cashfree below to enable top-ups.':'Ask the superadmin to configure Cashfree to enable top-ups.'?>
         <?php } else { ?>
-            <?php if ($mode==='sandbox') { ?><div class="alert alert-warning">Sandbox payments are for testing only. They do not add funds.</div><?php } ?>
+            <?php if ($mode==='sandbox') { ?><div class="alert alert-warning">Sandbox payments are for testing only. They do not add funds.</div>
+            <?php } elseif (in_array(parse_url(base_url(),PHP_URL_HOST),['localhost','127.0.0.1','[::1]'],true)) { ?>
+                <div class="alert alert-warning">Production mode on a local address. Open the Cashfree-approved HTTPS website for live payments.</div>
+            <?php } ?>
             <?=form_open($url)?>
             <input type="hidden" name="action" value="pay">
             <div class="form-group"><label for="rupees">Top-up amount (INR)</label>

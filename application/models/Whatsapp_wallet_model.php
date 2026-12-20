@@ -87,9 +87,24 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
         if ($body) curl_setopt($ch,CURLOPT_POSTFIELDS,json_encode($body));
         $result = json_decode((string)curl_exec($ch),true);
         $status = curl_getinfo($ch,CURLINFO_HTTP_CODE);
+        $errno = curl_errno($ch);
         curl_close($ch);
-        if ($status<200 || $status>=300 || !is_array($result))
-            throw new RuntimeException('Cashfree request failed. Check credentials or retry verification later.');
+        $operation = $body ? 'create order' : 'verify order';
+        if ($errno) {
+            $hint = [6=>'DNS lookup failed.',7=>'Connection failed.',28=>'Request timed out.',
+                60=>'Certificate verification failed. Check the PHP CA bundle.'];
+            throw new RuntimeException("Cashfree $operation (cURL $errno). ".($hint[$errno] ?? 'Check server connectivity.'));
+        }
+        if ($status<200 || $status>=300 || !is_array($result)) {
+            // Only expose a short provider code. Raw responses can contain customer data.
+            $code = $result['code'] ?? '';
+            $detail = is_string($code) && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D',$code) ? " / $code" : '';
+            $hint = 'Retry later or check the Cashfree dashboard.';
+            if (in_array($status,[401,403],true)) $hint = "Check $mode Payment Gateway credentials and account permissions.";
+            elseif ($status===404 && !$body) $hint = "Order not found in the configured $mode account. Check payment status before retrying.";
+            elseif ($status===400 || $status===422) $hint = 'Check the amount, mobile number and return URL.';
+            throw new RuntimeException("Cashfree $operation (HTTP $status$detail). $hint");
+        }
         return $result;
     }
 

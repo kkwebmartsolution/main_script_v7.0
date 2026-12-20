@@ -55,5 +55,19 @@ $absent=$calculator->individualSubject(['enabled'=>1,'full_marks'=>50],['status'
 $na=$calculator->individualSubject(['enabled'=>0,'full_marks'=>null],null,33,'incomplete');expectTrue(!$na['applicable']&&$na['status']==='not_applicable','Disabled individual component is not applicable');
 $exempt=$calculator->individualSubject(['enabled'=>1,'full_marks'=>50],['status'=>'exempt','obtained_marks'=>null],33,'incomplete');expectTrue($exempt['complete']&&!$exempt['counted'],'Exempt subject is distinct and excluded from totals');
 
+$mixed = [];
+foreach ([26,100] as $mark) {
+    $mixed[] = ['name'=>'Subject','include_in_percentage'=>1,'result'=>$calculator->individualSubject(
+        ['enabled'=>1,'full_marks'=>100], ['status'=>'present','obtained_marks'=>$mark], 33)];
+}
+$overall = $calculator->individualOverall($mixed);
+expectNear($overall['percentage'],63,'Failed subject still counts towards percentage');
+expectTrue(!$mixed[0]['result']['passed'],'Subject remains failed');
+$division = ['name'=>'First Division','is_pass'=>'1'];
+expectTrue($calculator->overallStatus($overall['complete'],$division)==='pass','63 percent passes despite one failed subject');
+expectTrue($calculator->overallStatus(true,['is_pass'=>'0'])==='fail','Failing overall grade still fails');
+expectTrue($calculator->overallStatus(false,$division)==='incomplete','Missing marks block result');
+expectTrue($calculator->overallStatus(true,null)==='incomplete','No matching grade stays incomplete');
+
 if ($failures) exit(1);
 echo "Weighted exam calculator: all tests passed" . PHP_EOL;

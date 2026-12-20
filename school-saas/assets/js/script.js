@@ -55,14 +55,15 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Contact Form Demo Submission
+    // Open a draft for the visitor to review and send.
     const contactForm = document.getElementById('schoolSaasContactForm');
     if (contactForm) {
         contactForm.addEventListener('submit', function(e) {
             e.preventDefault();
-            alert('Thank you for contacting KK EDUMART! Our enterprise specialist will reach out to you within 24 hours.');
-
-            contactForm.reset();
+            const field = type => contactForm.querySelector('input[type="' + type + '"]').value.trim();
+            const body = [contactForm.querySelector('textarea').value.trim(), '',
+                field('text'), field('email'), field('tel')].join('\n');
+            window.location.href = 'mailto:support@kkwebmart.com?subject=School%20software%20enquiry&body=' + encodeURIComponent(body);
         });
     }
 });

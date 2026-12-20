@@ -82,6 +82,13 @@ class Weighted_exam_calculator
         return ['complete' => empty($errors) && $count > 0, 'total' => $sum, 'subject_count' => $count, 'percentage' => $value, 'display_percentage' => $value === null ? null : number_format($value, 2, '.', ''), 'errors' => $errors];
     }
 
+    // The grade rule is selected from the overall percentage. Subject outcomes stay separate.
+    public function overallStatus($complete, $grade)
+    {
+        if (!$complete || !$grade) return 'incomplete';
+        return $grade['is_pass'] ? 'pass' : 'fail';
+    }
+
     public function passes($score, $passMarks)
     {
         if ($score === null) return null;
