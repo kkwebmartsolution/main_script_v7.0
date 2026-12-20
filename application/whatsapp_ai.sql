@@ -19,3 +19,9 @@ CREATE TABLE IF NOT EXISTS wa_ai_inbox (
  UNIQUE KEY dedupe (branch_id,message_hash),
  KEY pending (status,id), KEY history (branch_id,id)
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS wa_ai_exam_menu (
+ chat_key CHAR(64) NOT NULL PRIMARY KEY,
+ selection TEXT NOT NULL,
+ expires_at TIMESTAMP NOT NULL,
+ KEY expiry (expires_at)
+) ENGINE=InnoDB;

@@ -45,9 +45,10 @@
                 </div>
                 <hr>
                 <label><input type="checkbox" name="auto_reply" value="1" <?=$ai['auto_reply']?'checked':''?>> AI auto reply</label>
-                <span class="label label-default">School help &amp; fee balance</span>
+                <span class="label label-default">Fees &amp; exam results</span>
                 <p><i class="fas fa-lock"></i> Registered numbers only &middot; Always required</p>
-                <div class="alert alert-info">Students and guardians can send <strong>Fees</strong> for their current session balance, including transport and excluding fines. The updated WACRM webhook must confirm the sender. Keep the Supervisor worker running.</div>
+                <div class="alert alert-info">Send <strong>Fees</strong> for current session payments and pending amounts by fee type. English is the default. Hindi, Hinglish and Bengali questions get matching replies. The WACRM webhook must confirm the sender. Keep the Supervisor worker running.</div>
+                <p>Send <strong>Exam</strong> and reply with the option number within 10 minutes. A single examination is selected automatically. Published results require a clear current session balance and the school's exam fee clearance.</p>
                 <label for="ai-hook">Webhook URL</label>
                 <div class="input-group">
                     <input class="form-control" id="ai-hook" readonly value="<?=html_escape($hook['url'])?>">
@@ -65,7 +66,7 @@
                 <?=form_close()?>
                 <hr><h4>Incoming messages <small>Last 20 · refresh to update</small></h4>
                 <div class="table-responsive"><table class="table table-striped">
-                    <thead><tr><th>Server time</th><th>Verified number</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Time (Asia/Kolkata · IST)</th><th>Verified number</th><th>Status</th></tr></thead>
                     <tbody>
                     <?php if (!$hook['logs']) { ?><tr><td colspan="3">No incoming messages logged.</td></tr><?php } ?>
                     <?php foreach ($hook['logs'] as $entry) { ?>

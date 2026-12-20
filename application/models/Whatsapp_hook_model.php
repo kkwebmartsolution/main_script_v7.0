@@ -20,8 +20,12 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
 
     public function summary($branch)
     {
-        $logs = $this->db->table_exists('wa_ai_inbox') ? $this->db->select('created_at,status,phone_tail')
+        $logs = $this->db->table_exists('wa_ai_inbox') ? $this->db->select('UNIX_TIMESTAMP(created_at) AS received,status,phone_tail',false)
             ->order_by('id','DESC')->limit(20)->get_where('wa_ai_inbox',['branch_id'=>$branch])->result_array() : [];
+        $ist = new DateTimeZone('Asia/Kolkata');
+        foreach ($logs as $i=>$log) {
+            $logs[$i]['created_at'] = (new DateTimeImmutable('@'.$log['received']))->setTimezone($ist)->format('Y-m-d H:i:s');
+        }
         return ['url'=>$this->callbackUrl($branch), 'linked'=>(bool)$this->hook($branch), 'logs'=>$logs,
             'live'=>base_url() === self::SITE];
     }
@@ -100,7 +104,8 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
                 }
             }
             $this->db->delete('wa_ai_hooks',['branch_id'=>$branch]);
-            $this->db->where(['branch_id'=>$branch,'status'=>'queued'])->update('wa_ai_inbox',['status'=>'disconnected','payload'=>null]);
+            $this->db->where('branch_id',$branch)->where_in('status',['queued','processing','recovering'])
+                ->update('wa_ai_inbox',['status'=>'disconnected','payload'=>null]);
             return 'Webhook disconnected.';
         }
         if ($action !== 'register' || $link) throw new RuntimeException('Check the current registration first.');
@@ -163,15 +168,16 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             ->join('student s','s.id=e.student_id')
             ->join('parent p','p.id=s.parent_id AND p.branch_id=e.branch_id AND p.active=1','left')
             ->where(['e.branch_id'=>$branch,'e.session_id'=>$session,'s.active'=>1])
-            ->order_by('e.id')->get()->result_array();
+            ->order_by('e.id')->get();
         $students = $children = $parents = [];
-        foreach ($rows as $row) {
+        while ($row = $rows->unbuffered_row('array')) {
             if (self::phone($row['mobileno']) === $phone) $students[$row['id']] = $row['first_name'];
             if (self::phone($row['guardian']) === $phone) {
                 $children[$row['id']] = $row['first_name'];
                 $parents[$row['guardian_id']] = true;
             }
         }
+        $rows->free_result();
         if (!$children && !$students) return [];
         // One guardian may have several children. Never combine unrelated families.
         if (count($parents)>1 || ($children && array_diff_key($students,$children)) ||
@@ -179,47 +185,174 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         return ['role'=>$children?'guardian':'student','enrollments'=>$children ?: $students];
     }
 
-    private function feeReply($identity)
+    private function replyLanguage($text)
     {
-        $this->load->model('Whatsapp_broadcast_model','fee_reader');
-        $balances = [];
-        foreach ($identity['enrollments'] as $enroll=>$name) {
-            $amount = $this->fee_reader->pending((int)$enroll);
-            $label = $identity['role']==='student' ? 'Aapki pending fees' : $name;
-            $balances[] = $label.': ₹'.number_format($amount,2);
-        }
-        return "*Current session • Pending fees*\n".implode("\n",$balances).
-            "\n\nTransport included. Fine alag hai. Isme aage ki unpaid instalments bhi shamil ho sakti hain.";
+        if (preg_match('/\p{Bengali}|\b(amar|amaar|koto|kotojon|ache|achhe|baki ache|din toh|nomoskar)\b/iu',$text)) return 'bn';
+        if (preg_match('/\p{Devanagari}/u',$text)) return 'hi';
+        if (preg_match('/\b(namaste|namaskar|dhanyavaad|dhanyawad|shukriya|thik|theek|alvida|madad|meri|mera|mere|mujhe|humara|hamari|kitn[aei]|kitnee|kya|bata|bta|btao|dikha|bhej|chahiye|chahie|kaise|karein|pata|btaana|bhugtan|hamara|apna|apni|apne|hindi|kaun|konsa|konsi|batao|bataye|bataiye|dikhao|bhejo|hai|hain|h[uo]a|hui|ki|ka|kaa|jamaa?|bhari|bhara|baaki|baki|bakaya|paisa|paise|fis|nahi|karo)\b/i',$text)) return 'hinglish';
+        return 'en';
     }
 
-    private function schoolReply($identity,$text,$sender,$row,$branch)
+    private function replyCopy($lang)
     {
-        if ($identity['role']==='ambiguous') return 'Is number par multiple records hain. Verification ke liye school office se contact karein.';
-        if (preg_match('/\b(?:fees?|fis|dues?|pending|outstanding|balance|baki|baaki|bakaya|paisa|paise|payment|install?ments?)\b|फीस|फ़ीस|बकाया|बाकी|शुल्क|বকেয়া|ফি/iu',$text)) {
-            if (!$sender) return 'Sender verification pending hai. School office se contact karein.';
-            return $this->feeReply($identity);
-        }
-        $help = 'Current session ki pending fees dekhne ke liye *Fees* likhein. Baaki sawaalon ke liye school office se contact karein.';
-        if (!preg_match('/^(?:hi+|hey|hello|help|namaste|namaskar|नमस्ते|हेलो|नमस्कार|hello sir|good (?:morning|afternoon|evening))[\s!.?🙏👋]*$/iuD',$text)) return $help;
-        $greeting = 'Namaste! School WhatsApp desk par aapka swagat hai.';
-        try {
-            $ai = $this->open($row['ai_key'],$branch.':ai_key');
-            $answer = $this->request($ai,'responses','POST',[
-                'model'=>$row['model'], 'store'=>false, 'max_output_tokens'=>60,
-                'instructions'=>'Welcome a school '.$identity['role'].' to the school WhatsApp desk in one short Hinglish sentence. Only greet. No names, links, numbers, capabilities, questions or bookings.',
-                'input'=>$text
-            ]);
-            foreach ($answer['output'] ?? [] as $output) {
-                foreach ($output['content'] ?? [] as $part) {
-                    $line = trim($part['text'] ?? '');
-                    if (($part['type'] ?? '')==='output_text' && ($answer['status'] ?? '')==='completed' &&
-                        $line!=='' && strlen($line)<240 && !preg_match('~https?://|www\.|\d|booking~i',$line)) $greeting=$line;
+        $messages = [
+            'en'=>[
+                'title'=>'Current session fees', 'pending'=>'Pending', 'paid'=>'Paid', 'transport'=>'Transport',
+                'greeting'=>'Hello! Welcome to the school WhatsApp desk.',
+                'help'=>'Type *Fees* for paid and pending fees or *Exam* for published results.',
+                'ambiguous'=>'This number matches multiple records. Please contact the school office for verification.',
+                'verify'=>'Sender verification is pending. Please contact the school office.',
+                'error'=>'Fee details are unavailable right now. Please type *Fees* again later or contact the school office.',
+            ],
+            'hinglish'=>[
+                'title'=>'Is session ki fees', 'pending'=>'Baaki fees', 'paid'=>'Jama fees', 'transport'=>'Transport',
+                'greeting'=>'Namaste! School WhatsApp desk par aapka swagat hai.',
+                'help'=>'Jama aur baaki fees ke liye *Fees* aur result ke liye *Exam* likhein.',
+                'ambiguous'=>'Is number par multiple records hain. Verification ke liye school office se contact karein.',
+                'verify'=>'Sender verification pending hai. School office se contact karein.',
+                'error'=>'Abhi fees ki details nahi mil pa rahi hain. Thodi der baad *Fees* dobara likhein ya school office se contact karein.',
+            ],
+            'hi'=>[
+                'title'=>'इस सत्र की फीस', 'pending'=>'बकाया फीस', 'paid'=>'जमा फीस', 'transport'=>'परिवहन',
+                'greeting'=>'नमस्ते! स्कूल के व्हाट्सऐप पर आपका स्वागत है।',
+                'help'=>'जमा और बकाया फीस के लिए *फीस* और परिणाम के लिए *परीक्षा* लिखें।',
+                'ambiguous'=>'यह नंबर कई रिकॉर्ड से जुड़ा है। सत्यापन के लिए स्कूल कार्यालय से संपर्क करें।',
+                'verify'=>'आपके नंबर का सत्यापन बाकी है। स्कूल कार्यालय से संपर्क करें।',
+                'error'=>'अभी फीस का विवरण उपलब्ध नहीं है। थोड़ी देर बाद *फीस* लिखें या स्कूल कार्यालय से संपर्क करें।',
+            ],
+            'bn'=>[
+                'title'=>'চলতি শিক্ষাবর্ষের ফি', 'pending'=>'বকেয়া ফি', 'paid'=>'জমা ফি', 'transport'=>'পরিবহন',
+                'greeting'=>'নমস্কার! স্কুলের হোয়াটসঅ্যাপে স্বাগতম।',
+                'help'=>'জমা ও বকেয়া ফি জানতে *ফি* এবং ফলাফল দেখতে *পরীক্ষা* লিখুন।',
+                'ambiguous'=>'এই নম্বরটি একাধিক রেকর্ডের সঙ্গে যুক্ত। যাচাইয়ের জন্য স্কুল অফিসে যোগাযোগ করুন।',
+                'verify'=>'আপনার নম্বর এখনও যাচাই করা হয়নি। স্কুল অফিসে যোগাযোগ করুন।',
+                'error'=>'এখন ফি-এর বিবরণ পাওয়া যাচ্ছে না। কিছুক্ষণ পরে *ফি* লিখুন বা স্কুল অফিসে যোগাযোগ করুন।',
+            ],
+        ];
+        return $messages[$lang];
+    }
+
+    private function feeReply($identity,$copy)
+    {
+        $this->load->model('Whatsapp_broadcast_model','fee_reader');
+        $title = '*'.$copy['title'].'*';
+        $page = $title;
+        $pages = [];
+        foreach ($identity['enrollments'] as $enroll=>$name) {
+            $child = $identity['role']==='guardian' ? "\n\n*".$name.'*' : '';
+            $prefix = $child;
+            $summary = $this->fee_reader->feeBreakdown((int)$enroll,$copy['transport']);
+            foreach ($summary as $section=>$types) {
+                $heading = "\n\n*".$copy[$section].' • ₹'.number_format(array_sum($types),2).'*';
+                $prefix .= $heading;
+                $items = [];
+                foreach ($types as $type=>$amount) {
+                    if (round($amount,2)!=0) $items[] = "\n• ".$type.' — ₹'.number_format($amount,2);
+                }
+                foreach ($items ?: [''] as $item) {
+                    if (strlen($page.$prefix.$item)>3900) {
+                        $pages[] = $page;
+                        $page = $title.$child.$heading;
+                    } else {
+                        $page .= $prefix;
+                    }
+                    $page .= $item;
+                    $prefix = '';
                 }
             }
-        } catch (RuntimeException $e) {
-            // A provider outage must not prevent access to the local fees command.
         }
-        return $greeting."\n\n".$help;
+        $pages[] = $page;
+        return $pages;
+    }
+
+    // Only whole, recognized social messages can reach the language model.
+    private function smallTalk($text,$lang,$copy,$row,$branch)
+    {
+        $clean = trim(preg_replace('/[\p{P}\p{S}\x{FE0F}\x{200D}\s]+/u',' ',$text));
+        if ($clean==='') return null;
+        $patterns = [
+            'thanks'=>'(?:(?:ok(?:ay)?|many|a big|bahut|bohot|बहुत|অনেক) )?(?:thank(?:s+| ?you+| u+|s a lot)|thx|tnx|ty|shukriya|dhanyavaad|dhanyawad|धन्यवाद|शुक्रिया|ধন্যবাদ)(?: so much| very much| a lot| for (?:the )?(?:help|info|details|fee details|fees update))?(?: sir| ma am| mam| bro| ji)?',
+            'ack'=>'ok+(?:ay)?|got it|understood|sure|great|perfect|theek(?: hai)?|thik(?: hai)?|ठीक(?: है)?|ठीक है जी|ঠিক আছে',
+            'bye'=>'bye+|good ?bye|good night|see you|alvida|शुभ रात्रि|अलविदा|বিদায়|শুভ রাত্রি',
+            'well'=>'(?:hi |hello )?how are you(?: doing)?|kaise ho|aap kaise hain|आप कैसे हैं|कैसे हो|কেমন আছেন',
+            'hello'=>'hi+|hey+|hello+|namaste|namaskar|নমস্কার|হ্যালো|नमस्कार|नमस्ते|हेलो|hello sir|good (?:morning|afternoon|evening)',
+        ];
+        foreach ($patterns as $intent=>$pattern) {
+            if (!preg_match('~^(?:'.$pattern.')$~iuD',$clean)) continue;
+            $fallback = [
+                'thanks'=>['en'=>'You’re welcome! Glad I could help. 😊','hinglish'=>'Aapka swagat hai! Madad karke khushi hui. 😊','hi'=>'आपकी मदद करके खुशी हुई! 😊','bn'=>'আপনাকে সাহায্য করতে পেরে ভালো লাগল! 😊'],
+                'ack'=>['en'=>'All right! 👍','hinglish'=>'Theek hai! 👍','hi'=>'ठीक है! 👍','bn'=>'ঠিক আছে! 👍'],
+                'bye'=>['en'=>'Take care! 👋','hinglish'=>'Apna khayal rakhein! 👋','hi'=>'अपना ख्याल रखिए! 👋','bn'=>'ভালো থাকবেন! 👋'],
+                'well'=>['en'=>'I’m doing well, thanks for asking!','hinglish'=>'Main theek hoon, shukriya!','hi'=>'मैं ठीक हूँ, पूछने के लिए धन्यवाद!','bn'=>'ভালো আছি, ধন্যবাদ!'],
+            ];
+            $line = $fallback[$intent][$lang] ?? $copy['greeting'];
+            $language = ['en'=>'English','hi'=>'Hindi in Devanagari','hinglish'=>'Hinglish in Latin script','bn'=>'Bengali'][$lang];
+            try {
+                $ai = $this->open($row['ai_key'],$branch.':ai_key');
+                $answer = $this->request($ai,'responses','POST',[
+                    'model'=>$row['model'], 'store'=>false, 'max_output_tokens'=>60,
+                    'instructions'=>'You are a warm school WhatsApp receptionist. Respond in '.$language.' to this social message in one short natural sentence. At most one emoji. For gratitude, acknowledge warmly. For OK, acknowledge briefly. For farewell, wish them well. Only greet on a greeting. No follow-up questions, advice, fees, school facts, promises, names, links or numbers.',
+                    'input'=>$clean
+                ]);
+                foreach ($answer['output'] ?? [] as $output) {
+                    foreach ($output['content'] ?? [] as $part) {
+                        $candidate = trim($part['text'] ?? '');
+                        if (($part['type'] ?? '')==='output_text' && ($answer['status'] ?? '')==='completed' &&
+                            $candidate!=='' && strlen($candidate)<240 &&
+                            !preg_match('~[\r\n?@₹]|\p{N}|https?://|www\.|booking|fees?|फीस|ফি~iu',$candidate)) $line=$candidate;
+                    }
+                }
+            } catch (Throwable $e) {
+                // Keep the matching local reply if the provider is unavailable.
+            }
+            return $intent==='hello' ? $line."\n\n".$copy['help'] : $line;
+        }
+        return null;
+    }
+
+    private function schoolReply($identity,$text,$sender,$row,$branch,&$feeFailed)
+    {
+        $lang = $this->replyLanguage($text);
+        $copy = $this->replyCopy($lang);
+        if ($identity['role']==='ambiguous') return $copy['ambiguous'];
+        $number = preg_match('/^[0-9]{1,4}$/D',$text);
+        if ($number || preg_match('/^(?:exam(?:ination)?s?(?: results?)?|results?|report card|marks|mera result|result dikhao|परीक्षा|परिणाम|रिजल्ट|परीक्षा परिणाम|পরীক্ষা|ফলাফল)[\s.!?]*$/iuD',$text)) {
+            if (!$sender) return $copy['verify'];
+            try {
+                if (!$this->db->table_exists('wa_ai_exam_menu')) $this->install();
+                $this->load->model('Whatsapp_exam_model','exam_chat');
+                $key = hash('sha256',$branch.':'.$this->hook($branch)['hook_id'].':'.$sender);
+                return $this->exam_chat->respond($key,$branch,$identity['enrollments'],$lang,$number ? (int)$text : null);
+            } catch (Throwable $e) {
+                error_log('WhatsApp exam lookup failed: '.get_class($e).' in '.basename($e->getFile()).':'.$e->getLine());
+                return 'Results are temporarily unavailable. Please send *Exam* again later.';
+            }
+        }
+        $social = $this->smallTalk($text,$lang,$copy,$row,$branch);
+        if ($social!==null) return $social;
+        $feeCommand = preg_match('/^\s*(?:pending|paid|balance|dues?|payment|transport|discount|outstanding|unpaid)\s*[.!?]*$/iuD',$text);
+        if ($feeCommand || preg_match('/\b(?:fees?|fis|tuition|dues|bakaya|install?ments?|(?:paid|pending|outstanding|unpaid) (?:balance|amount)|payment history|how much (?:have i paid|do i owe|is pending|is due)|kitn[ai] (?:baaki|baki|jama|pending)|(?:meri|mera|kitna|kitni) (?:balance|pending|paid|payment|jama|baaki|baki)|(?:my|school) (?:balance|payment|discount))\b|फीस|फ़ीस|बकाया|बाकी|शुल्क|जमा|भुगतान|पैसे|बक़ाया|বকেয়া|বকেয়া|বাকি|জমা|ফি/iu',$text)) {
+            if (!$sender) return $copy['verify'];
+            // CI's debug page would terminate the entire Supervisor listener.
+            $debug = $this->db->db_debug;
+            $this->db->db_debug = false;
+            try {
+                return $this->feeReply($identity,$copy);
+            } catch (Throwable $e) {
+                $feeFailed = true;
+                error_log('WhatsApp fee lookup failed: '.get_class($e).' in '.basename($e->getFile()).':'.$e->getLine().' DB '.(int)$this->db->error()['code']);
+                return $copy['error'];
+            } finally {
+                $this->db->db_debug = $debug;
+            }
+        }
+        if (preg_match('/^\s*(?:help|what can you do|madad|मदद|সাহায্য)[\s!.?]*$/iuD',$text)) return $copy['help'];
+        return [
+            'en'=>'I can only help with *Fees* and *Exam* results here. For other school questions, please contact the office.',
+            'hinglish'=>'Main sirf *Fees* aur *Exam* results mein madad kar sakta hoon. Baaki sawaalon ke liye school office se contact karein.',
+            'hi'=>'यहाँ सिर्फ़ *फीस* और *परीक्षा* के परिणाम उपलब्ध हैं। अन्य सवालों के लिए स्कूल कार्यालय से संपर्क करें।',
+            'bn'=>'এখানে শুধু *ফি* ও *পরীক্ষা*র ফলাফল জানা যায়। অন্য বিষয়ে স্কুল অফিসে যোগাযোগ করুন।',
+        ][$lang];
     }
 
     private function reply($job, &$tail)
@@ -241,10 +374,20 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         $identity = $this->identity($branch,$phone);
         if (!$identity) return 'unregistered';
         $tail = substr($phone,-4);
-        $reply = $this->schoolReply($identity,$text,$sender,$row,$branch);
+        $feeFailed = false;
+        $reply = $this->schoolReply($identity,$text,$sender,$row,$branch,$feeFailed);
         $current = $this->row($branch);
         if (empty($current['auto_reply']) || ($this->hook($branch)['hook_id'] ?? '') !== $job['hook_id']) return 'paused';
-        $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$reply]);
+        // Commit the send boundary first. Never replay a possibly accepted POST.
+        $ok = $this->db->where(['id'=>$job['id'],'status'=>$job['status']])
+            ->where('created_at >= NOW() - INTERVAL 15 MINUTE',null,false)
+            ->update('wa_ai_inbox',['status'=>'sending','payload'=>null,'phone_tail'=>$tail]);
+        if (!$ok || $this->db->affected_rows()!==1) return 'send cancelled';
+        foreach ((array)$reply as $page) {
+            $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$page]);
+            if (empty($sent['message_id'])) break;
+        }
+        if ($feeFailed) return !empty($sent['message_id']) ? 'fee lookup failed - fallback accepted' : 'fee lookup failed - check delivery';
         return !empty($sent['message_id']) ? 'send accepted' : 'check delivery';
     }
 
@@ -278,24 +421,45 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         if (!$this->db->table_exists('wa_ai_inbox')) return 0;
         if ($maintenance) {
             $this->db->query("DELETE FROM wa_ai_inbox WHERE created_at < NOW() - INTERVAL 30 DAY");
-            $this->db->query("UPDATE wa_ai_inbox SET payload=NULL,status='expired' WHERE status IN ('queued','processing') AND created_at < NOW() - INTERVAL 15 MINUTE");
+            $this->db->query("UPDATE wa_ai_inbox SET payload=NULL,status=IF(status='sending','check delivery','expired') WHERE status IN ('queued','processing','recovering','sending') AND created_at < NOW() - INTERVAL 15 MINUTE");
         }
         $query = $this->db->where('created_at >= NOW() - INTERVAL 15 MINUTE', null, false)
-            ->order_by('id')->limit($limit)->get_where('wa_ai_inbox',['status'=>'queued']);
+            ->where_in('status',['queued','processing','recovering'])->where('payload IS NOT NULL',null,false)
+            ->order_by('id')->limit($limit)->get('wa_ai_inbox');
         if (!$query) throw new RuntimeException('WhatsApp inbox unavailable.');
         $jobs = $query->result_array();
         if ($jobs) $this->checkWorker();
+        $claimed = 0;
         foreach ($jobs as $job) {
-            $this->db->where(['id'=>$job['id'],'status'=>'queued'])->update('wa_ai_inbox',['status'=>'processing','payload'=>null]);
-            if (!$this->db->affected_rows()) continue;
-            $tail = null;
+            $lock = 'wa-ai-'.md5($this->db->database).'-'.$job['id'];
+            if (!$this->db->query('SELECT GET_LOCK(?,0) AS acquired',[$lock])->row()->acquired) continue;
+            $debug = $this->db->db_debug;
             try {
-                $status = $this->reply($job,$tail);
-            } catch (RuntimeException $e) {
-                $status = preg_match('/^(WhatsApp|OpenAI) (HTTP|cURL) \d+$/D',$e->getMessage()) ? $e->getMessage() : 'check stored keys';
+                $this->db->db_debug = false;
+                $next = ['queued'=>'processing','processing'=>'recovering','recovering'=>'worker interrupted'][$job['status']];
+                $claim = ['status'=>$next];
+                if ($next==='worker interrupted') $claim['payload']=null;
+                if (!$this->db->where(['id'=>$job['id'],'status'=>$job['status']])->update('wa_ai_inbox',$claim)
+                    || $this->db->affected_rows()!==1 || $next==='worker interrupted') continue;
+                $claimed++;
+                $job['status']=$next;
+                $tail = null;
+                try {
+                    $status = $this->reply($job,$tail);
+                } catch (Throwable $e) {
+                    $status = 'worker error';
+                    if (preg_match('/^(WhatsApp|OpenAI) (HTTP|cURL) \d+$/D',$e->getMessage())) $status=$e->getMessage();
+                    elseif ($e instanceof RuntimeException && stripos($e->getMessage(),'key')!==false) $status='check stored keys';
+                    error_log('WhatsApp job '.(int)$job['id'].' '.$status.' '.get_class($e).' in '.basename($e->getFile()).':'.$e->getLine());
+                }
+                if (!$this->db->where('id',$job['id'])->update('wa_ai_inbox',['status'=>$status,'phone_tail'=>$tail,'payload'=>null])) {
+                    throw new RuntimeException('Cannot save WhatsApp job status.');
+                }
+            } finally {
+                $this->db->db_debug = $debug;
+                $this->db->query('SELECT RELEASE_LOCK(?)',[$lock]);
             }
-            $this->db->where('id',$job['id'])->update('wa_ai_inbox',['status'=>$status,'phone_tail'=>$tail]);
         }
-        return count($jobs);
+        return $claimed;
     }
 }

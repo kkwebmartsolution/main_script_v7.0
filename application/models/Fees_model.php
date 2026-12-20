@@ -2,6 +2,11 @@
     exit('No direct script access allowed');
 }
 
+// CI's loader skips the application base model when CI_Model is already loaded.
+if (!class_exists('MY_Model', false)) {
+    require_once APPPATH . 'core/MY_Model.php';
+}
+
 class Fees_model extends MY_Model
 {
     public function getReceiptSignature($branchID)
@@ -14,7 +19,7 @@ class Fees_model extends MY_Model
     public function __construct()
     {
         parent::__construct();
-        $this->load->model('sms_model');
+        if (!is_cli()) $this->load->model('sms_model');
     }
 
     public function copyGroup($group)
@@ -267,6 +272,7 @@ class Fees_model extends MY_Model
             // send payment confirmation sms
             $arrayHistory['student_id'] = $data['student_id'];
             $arrayHistory['timestamp'] = date("Y-m-d");
+            $this->load->model('sms_model');
             $this->sms_model->send_sms($arrayHistory, 2);
             return true;
         } else {
@@ -733,7 +739,7 @@ class Fees_model extends MY_Model
         $paid = $this->db->get()->row_array();
         $balance = floatval($totalAmount) - (floatval($paid['total_amount']) + floatval($paid['total_discount']));
         $total_fine = isset($paid['total_fine']) ? $paid['total_fine'] : 0;
-        return array('balance' => $balance, 'fine' => $total_fine);
+        return array('balance' => $balance, 'fine' => $total_fine, 'paid' => (float)$paid['total_amount']);
     }
 
     // voucher transaction save function
@@ -1104,7 +1110,7 @@ class Fees_model extends MY_Model
         $paid = $this->db->get()->row_array();
         $balance = $route_fare - ($paid['total_amount'] + $paid['total_discount']);
         $total_fine = $paid['total_fine'];
-        return array('balance' => $balance, 'fine' => $total_fine);
+        return array('balance' => $balance, 'fine' => $total_fine, 'paid' => (float)$paid['total_amount']);
     }
 
     public function getTransportPaymentHistory($transport_fee_details_id)

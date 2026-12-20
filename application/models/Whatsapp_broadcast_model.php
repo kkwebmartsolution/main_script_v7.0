@@ -52,20 +52,35 @@ class Whatsapp_broadcast_model extends CI_Model
 
     public function pending($enroll)
     {
+        return round(array_sum($this->feeBreakdown($enroll)['pending']), 2);
+    }
+
+    public function feeBreakdown($enroll, $transportLabel = 'Transport')
+    {
         $this->load->model('fees_model');
-        $balance = 0;
+        $result = ['pending'=>[], 'paid'=>[]];
+        $add = static function ($label, $balance) use (&$result) {
+            if (!isset($balance['paid'], $balance['balance'])) throw new RuntimeException('Incomplete fee data');
+            foreach (['pending'=>max(0, $balance['balance']), 'paid'=>$balance['paid']] as $section=>$value) {
+                $result[$section][$label] = ($result[$section][$label] ?? 0) + $value;
+            }
+        };
+        $seen = [];
         foreach ($this->fees_model->getInvoiceDetails($enroll) as $fee) {
+            if (!$fee['fee_type_id'] || isset($seen[$fee['allocation_id']][$fee['fee_type_id']])) continue;
+            $seen[$fee['allocation_id']][$fee['fee_type_id']] = true;
             $b = $this->fees_model->getBalance($fee['allocation_id'], $fee['fee_type_id']);
-            $balance += max(0, (float) $b['balance']);
+            $label = trim(preg_replace('/\s+/u', ' ', (string)$fee['name']));
+            $add($label !== '' ? $label : 'Fee #'.$fee['fee_type_id'], $b);
         }
         $transport = $this->db->select('t.id')->from('transport_fee_details t')
             ->join('transport_stoppage_point p', 'p.id=t.stoppage_point_id')
             ->where('t.enroll_id', $enroll)->get()->result_array();
         foreach ($transport as $fee) {
             $b = $this->fees_model->getTransportBalance($fee['id']);
-            $balance += max(0, (float) $b['balance']);
+            $add($transportLabel, $b);
         }
-        return round($balance, 2);
+        return $result;
     }
 
     public function values($student, $branch, $template, $date)
