@@ -94,9 +94,7 @@ class Whatsapp_exam_model extends CI_Model
         if (($state['step'] ?? '')!=='type') return $this->menu($key,$state,'type',self::TYPES,$heading);
         if (!isset(self::TYPES[$selected])) return $copy['restart'];
 
-        // Check live balances only after the student has chosen a result type.
-        $this->load->model('Whatsapp_broadcast_model','fee_reader');
-        if ($this->fee_reader->pending($enroll)>0) return $copy['due'];
+        // Match Userrole::report_card. Only fees required for this exam can block results.
         $this->load->model('Weighted_exam_model','weighted_exam_model');
         $blocked = $this->weighted_exam_model->resultFeeBlockedEnrollments($branch,$exam,$class,$section);
         if (isset($blocked[$enroll])) return $copy['due'];

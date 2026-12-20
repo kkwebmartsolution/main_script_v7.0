@@ -88,6 +88,38 @@ $db->query('INSERT INTO transport_fee_details VALUES (1,30,1)');
 $db->query('INSERT INTO transport_stoppage_point VALUES (1,100)');
 $db->query("INSERT INTO parent VALUES (1,1,14,'98765 43210')");
 $bot = new TestSchoolBot();
+$wallet = new class extends Whatsapp_wallet_model {
+    public $amount = 100;
+    public $status = 'PAID';
+    protected function cashfree($mode,$path,$body=null) {
+        return ['order_id'=>$body['order_id']??substr($path,1),'payment_session_id'=>'mock',
+            'order_currency'=>'INR','order_status'=>$this->status,'order_amount'=>$this->amount];
+    }
+};
+verifyBot(!$wallet->reserve(14,'empty'),'zero balance blocks send');
+$wallet->configure('production','mock','mock');
+$wallet->checkout(14,100,'9876543210');
+$ref = $db->get('wa_ai_transactions')->row('reference');
+foreach ([[15,100,'PAID'],[14,99,'PAID'],[14,100,'ACTIVE']] as [$school,$amount,$status]) {
+    $wallet->amount=$amount;
+    $wallet->status=$status;
+    try { $wallet->verifyOrder($school,$ref); verifyBot(false,'invalid payment'); }
+    catch (RuntimeException $e) { verifyBot(!$wallet->balance(14),'invalid payment blocked'); }
+}
+$wallet->status='PAID';
+$wallet->verifyOrder(14,$ref);
+$wallet->verifyOrder(14,$ref);
+verifyBot($wallet->balance(14)===10000,'credit once');
+verifyBot($wallet->reserve(14,'failed') && $wallet->balance(14)===9975,'reserve 25 paise');
+$wallet->finishSend(14,'failed',false);
+$wallet->finishSend(14,'failed',false);
+verifyBot($wallet->balance(14)===10000,'refund once');
+$wallet->configure('sandbox','mock','mock');
+$wallet->checkout(14,100,'9876543210');
+$wallet->verifyOrder(14,$db->get_where('wa_ai_transactions',['mode'=>'sandbox'])->row('reference'));
+verifyBot($wallet->balance(14)===10000,'sandbox cannot credit real funds');
+$db->insert('wa_ai_wallet',['branch_id'=>15,'paise'=>25]);
+verifyBot($wallet->reserve(15,'last') && !$wallet->reserve(15,'overdraw') && $wallet->balance(15)===0,'last message and overdraft protection');
 $settings=['action'=>'save','model'=>'gpt-4.1-mini','auto_reply'=>1];
 $bot->apply(14,$settings+['wa_key'=>'test','ai_key'=>'test']);
 $bot->apply(14,$settings);
@@ -103,6 +135,7 @@ verifyBot(inboundTest($bot,'a','Hi',14,-600)===403 && inboundTest($bot,'a','Hi',
 verifyBot(inboundTest($bot,'a')===200 && inboundTest($bot,'a')===200,'delivery and duplicate');
 $bot->work();
 verifyBot($bot->sent===1 && $db->count_all('wa_ai_inbox')===1,'single verified guardian reply');
+verifyBot($wallet->balance(14)===9975,'one charged reply');
 $bot->phone='919999999999';
 inboundTest($bot,'b');
 inboundTest($bot,'c','Fees');
@@ -217,10 +250,21 @@ $askExam = function($input,$expected,$sender=null) use ($bot) {
 };
 $calls=$bot->calls;
 $askExam('Exam','verification','');
+$db->query('INSERT INTO weighted_exam_result_fee_requirements VALUES (14,1,1,2,1)');
 $askExam('Exam','*Student*');
 $askExam('1','*Result type*');
 $askExam('1','clear your fees');
 verifyBot(!str_contains($bot->last,'Math'),'no marks for unpaid enrollment');
+$askExam('Exam','*Student*');
+$askExam('1','*Result type*');
+$db->query('INSERT INTO fee_payment_history VALUES (1,1,NULL,750,0,0),(3,1,NULL,300,0,0)');
+verifyBot($ci->fee_reader->pending(30)>0,'unrelated session fees remain outstanding');
+$askExam('1','Math — 85');
+$db->query('DELETE FROM weighted_exam_result_fee_requirements');
+$askExam('Exam','*Student*');
+$askExam('1','*Result type*');
+$askExam('1','Math — 85');
+$db->query('INSERT INTO weighted_exam_result_fee_requirements VALUES (14,1,1,2,1)');
 $askExam('exam','*Student*');
 $askExam('2','Sam • Spring');
 $askExam('9','option number');

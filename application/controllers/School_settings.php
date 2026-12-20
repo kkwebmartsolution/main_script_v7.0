@@ -768,6 +768,52 @@ class School_settings extends Admin_Controller
         echo json_encode($array);
     }
 
+    public function wallet()
+    {
+        if (!can_use_ai_wallet()) return access_denied();
+        $this->output->set_header('Cache-Control: no-store');
+        $this->load->model('Whatsapp_wallet_model','waWallet');
+        $wallet = $this->waWallet;
+        $branch = (int)$this->school_model->getBranchID();
+        $super = is_superadmin_loggedin();
+        $school = $this->db->select('id,name')->get_where('branch',['id'=>$branch])->row_array();
+        if (!$school && !$super) return show_404();
+        $url = 'school_settings/wallet?branch_id='.$branch;
+        $notice = $this->session->flashdata('wallet_notice');
+        $error = '';
+        try {
+            if ($this->input->method()==='post') {
+                if (!$this->config->item('csrf_protection')) return access_denied();
+                $action = $this->input->post('action');
+                if ($action==='configure' && $super) {
+                    $wallet->configure($this->input->post('mode'),$this->input->post('app'),$this->input->post('secret'));
+                    $this->session->set_flashdata('wallet_notice','Cashfree settings saved.');
+                    redirect($url);
+                }
+                if (!$school || $action!=='pay') return access_denied();
+                $checkout = $wallet->checkout($branch,$this->input->post('amount'),$this->input->post('phone'));
+                return $this->load->view('layout/cashfree_pay',$checkout);
+            }
+            if ($school && $this->input->get('order')) {
+                $notice = $wallet->verifyOrder($branch,$this->input->get('order'));
+            }
+        } catch (RuntimeException $e) {
+            $error = $e->getMessage();
+        }
+        $mode = $wallet->gatewayMode();
+        $branches = $super ? $this->db->select('branch.id,branch.name,wa_ai_wallet.paise')
+            ->join('wa_ai_wallet','wa_ai_wallet.branch_id = branch.id','left')
+            ->order_by('branch.name')->get('branch')->result_array() : [];
+        $balance = $wallet->balance($branch);
+        $history = $this->db->order_by('id','desc')->limit(30)->get_where('wa_ai_transactions',['branch_id'=>$branch])->result_array();
+        $pending = $this->db->order_by('id','desc')->get_where('wa_ai_transactions',['branch_id'=>$branch,'state'=>'pending'])->result_array();
+        $this->data = array_merge($this->data,compact('school','super','branches','branch','mode','url','notice','error','balance','history','pending'));
+        $this->data['sub_page'] = 'school_settings/wallet';
+        $this->data['main_menu'] = 'school_m';
+        $this->data['title'] = 'WhatsApp AI Wallet';
+        $this->load->view('layout/index',$this->data);
+    }
+
     public function whatsapp_ai()
     {
         if (!get_permission('whatsapp_config', 'is_view') ||
@@ -798,6 +844,8 @@ class School_settings extends Admin_Controller
         $this->data['branch_id'] = $branch;
         $this->data['school'] = $school;
         $this->data['ai'] = $school ? $this->bot->settings($branch) : [];
+        $this->load->model('Whatsapp_wallet_model','waWallet');
+        $this->data['wallet_balance'] = $this->waWallet->balance($branch);
         $this->data['hook'] = $school ? $this->bot->summary($branch) : [];
         $this->data['models'] = Whatsapp_ai_model::MODELS;
         $this->data['sub_page'] = 'school_settings/whatsapp_ai';

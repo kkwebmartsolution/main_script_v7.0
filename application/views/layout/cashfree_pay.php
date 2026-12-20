@@ -24,7 +24,7 @@
             mode: "<?php echo $environment; ?>"
         });
         cashfree.checkout({
-            paymentSessionId: "<?php echo $payment_session_id; ?>"
+            paymentSessionId: <?=json_encode($payment_session_id, JSON_HEX_TAG)?>
         });
     </script>
 </body>

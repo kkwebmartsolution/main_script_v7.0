@@ -195,6 +195,13 @@ function is_superadmin_loggedin()
 }
 
 // is admin logged in @return boolean
+function can_use_ai_wallet()
+{
+    return is_superadmin_loggedin() || is_admin_loggedin() ||
+        (!is_student_loggedin() && !is_parent_loggedin() && get_permission('whatsapp_config','is_view') &&
+        (get_permission('whatsapp_config','is_add') || get_permission('school_settings','is_edit')));
+}
+
 function is_admin_loggedin()
 {
     $CI = &get_instance();

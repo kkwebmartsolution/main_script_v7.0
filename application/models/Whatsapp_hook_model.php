@@ -1,6 +1,7 @@
 <?php
 defined('BASEPATH') or exit('No direct script access allowed');
 require_once APPPATH.'models/Whatsapp_ai_model.php';
+require_once APPPATH.'models/Whatsapp_wallet_model.php';
 
 class Whatsapp_hook_model extends Whatsapp_ai_model
 {
@@ -374,6 +375,8 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         $identity = $this->identity($branch,$phone);
         if (!$identity) return 'unregistered';
         $tail = substr($phone,-4);
+        $wallet = new Whatsapp_wallet_model();
+        if ($wallet->balance($branch)<Whatsapp_wallet_model::PRICE) return 'low balance';
         $feeFailed = false;
         $reply = $this->schoolReply($identity,$text,$sender,$row,$branch,$feeFailed);
         $current = $this->row($branch);
@@ -383,8 +386,15 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             ->where('created_at >= NOW() - INTERVAL 15 MINUTE',null,false)
             ->update('wa_ai_inbox',['status'=>'sending','payload'=>null,'phone_tail'=>$tail]);
         if (!$ok || $this->db->affected_rows()!==1) return 'send cancelled';
-        foreach ((array)$reply as $page) {
-            $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$page]);
+        foreach ((array)$reply as $index=>$page) {
+            $ref = 'reply_'.$job['id'].'_'.$index;
+            if (!$wallet->reserve($branch,$ref)) return 'low balance';
+            $sent = null;
+            try {
+                $sent = $this->request($wa,'/messages','POST',['type'=>'text','to'=>$phone,'text'=>$page]);
+            } finally {
+                $wallet->finishSend($branch,$ref,!empty($sent['message_id']));
+            }
             if (empty($sent['message_id'])) break;
         }
         if ($feeFailed) return !empty($sent['message_id']) ? 'fee lookup failed - fallback accepted' : 'fee lookup failed - check delivery';

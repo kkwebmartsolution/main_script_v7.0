@@ -15,6 +15,12 @@
                     </select><br><button class="btn btn-primary">Open settings</button>
                 </form>
             <?php } else { ?>
+                <div class="alert alert-<?=$wallet_balance<25?'warning':'info'?>">
+                    <a class="pull-right" href="<?=base_url('school_settings/wallet?branch_id='.(int)$branch_id)?>">Open wallet &amp; top up</a>
+                    <strong>Wallet &#8377;<?=number_format($wallet_balance/100,2)?></strong>
+                    <br>Meta &amp; AI charges are separate. Each outgoing AI message costs &#8377;0.25, including each part of a long reply.
+                    <?php if ($wallet_balance<25) { ?><br>Replies are paused until you top up.<?php } ?>
+                </div>
                 <p><strong><?=html_escape($school['name'])?></strong> &middot; These credentials apply only to the AI assistant.</p>
                 <p class="text-muted">Leave a key blank to keep the saved value. Tests use the entered key first and do not save changes.</p>
                 <?=form_open('school_settings/whatsapp_ai?branch_id='.(int)$branch_id, ['id'=>'ai-settings','autocomplete'=>'off'])?>
@@ -48,7 +54,7 @@
                 <span class="label label-default">Fees &amp; exam results</span>
                 <p><i class="fas fa-lock"></i> Registered numbers only &middot; Always required</p>
                 <div class="alert alert-info">Send <strong>Fees</strong> for current session payments and pending amounts by fee type. English is the default. Hindi, Hinglish and Bengali questions get matching replies. The WACRM webhook must confirm the sender. Keep the Supervisor worker running.</div>
-                <p>Send <strong>Exam</strong> and reply with the option number within 10 minutes. A single examination is selected automatically. Published results require a clear current session balance and the school's exam fee clearance.</p>
+                <p>Send <strong>Exam</strong> and reply with the option number within 10 minutes. A single examination is selected automatically. Published results follow the same fee requirements as the student portal for the selected exam, class and section.</p>
                 <label for="ai-hook">Webhook URL</label>
                 <div class="input-group">
                     <input class="form-control" id="ai-hook" readonly value="<?=html_escape($hook['url'])?>">
