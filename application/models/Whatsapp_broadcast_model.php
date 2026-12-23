@@ -3,37 +3,15 @@ defined('BASEPATH') or exit('No direct script access allowed');
 
 class Whatsapp_broadcast_model extends CI_Model
 {
-    public function ensure_schema()
+    public function reminder()
     {
-        // The reminder contains emoji; the application's default connection uses utf8mb3.
-        $this->db->db_set_charset('utf8mb4');
-        if ($this->db->table_exists('whatsapp_broadcast_templates')) return;
-        $this->db->query("CREATE TABLE IF NOT EXISTS whatsapp_broadcast_templates (
-            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-            branch_id INT NOT NULL,
-            name VARCHAR(150) NOT NULL,
-            language VARCHAR(20) NOT NULL,
-            body TEXT NOT NULL,
-            field_map TEXT NOT NULL,
-            fee_reminder TINYINT NOT NULL DEFAULT 0,
-            UNIQUE KEY branch_template (branch_id, name, language)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    }
-
-    public function fields()
-    {
-        return array('student_name' => 'Student name', 'pending_amount' => 'Pending fees (excluding fines)',
-            'due_date' => 'Due date selected when sending', 'school_name' => 'School name',
-            'parent_name' => 'Parent name', 'class_name' => 'Class', 'section_name' => 'Section',
-            'register_no' => 'Admission number');
-    }
-
-    public function placeholders($body)
-    {
-        preg_match_all('/\{\{\s*(\d+)\s*\}\}/', $body, $matches);
-        $ids = array_values(array_unique(array_map('intval', $matches[1])));
-        sort($ids);
-        return $ids;
+        return [
+            'id' => 'pending_fees',
+            'header' => 'Fee Payment Reminder',
+            'name' => 'fees_reminder',
+            'language' => getenv('WA_FEE_REMINDER_LANGUAGE') ?: 'en_US',
+            'body' => "Dear {{1}},\n\nThis is a gentle reminder that the fee payment for your ward is still pending.\n\n💰 Pending Amount: ₹{{2}}\n📅 Payment Due Date: {{3}}\n\nWe kindly request you to clear the outstanding fees at the earliest.\n\nThank you for your cooperation.\n\nRegards,\n{{4}},\n\n@kkwebmart",
+        ];
     }
 
     public function students($branch, $class, $ids = array())
@@ -45,7 +23,7 @@ class Whatsapp_broadcast_model extends CI_Model
         $this->db->join('parent p', 'p.id=s.parent_id AND p.branch_id=e.branch_id', 'left');
         $this->db->join('class c', 'c.id=e.class_id');
         $this->db->join('section sec', 'sec.id=e.section_id', 'left');
-        $this->db->where(array('e.branch_id' => $branch, 'e.session_id' => get_session_id(), 'e.class_id' => $class));
+        $this->db->where(array('s.active' => 1, 'e.branch_id' => $branch, 'e.session_id' => get_session_id(), 'e.class_id' => $class));
         if ($ids) $this->db->where_in('e.id', $ids);
         return $this->db->order_by('s.first_name')->get()->result_array();
     }
@@ -83,16 +61,18 @@ class Whatsapp_broadcast_model extends CI_Model
         return $result;
     }
 
-    public function values($student, $branch, $template, $date)
+    public function values($student, $branch, $date)
     {
-        $map = json_decode($template['field_map'], true);
-        $student['school_name'] = $branch['name'];
-        $student['due_date'] = $date ? date('d-m-Y', strtotime($date)) : '';
-        if (in_array('pending_amount', $map, true) || $template['fee_reminder']) {
-            $student['pending_amount'] = number_format($this->pending($student['id']), 2, '.', '');
-        }
-        $params = array();
-        foreach ($map as $field) $params[] = isset($student[$field]) ? (string) $student[$field] : '';
-        return array('parameters' => $params, 'pending' => isset($student['pending_amount']) ? (float) $student['pending_amount'] : null);
+        $amount = $this->pending($student['id']);
+        $school = trim((string) ($branch['school_name'] ?? ''));
+        return [
+            'parameters' => [
+                trim($student['student_name']),
+                number_format($amount, 2, '.', ''),
+                date('d-m-Y', strtotime($date)),
+                $school !== '' ? $school : trim($branch['name']),
+            ],
+            'pending' => $amount,
+        ];
     }
 }

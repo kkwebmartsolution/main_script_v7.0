@@ -236,7 +236,7 @@ class Whatsapp_model extends CI_Model
     /**
      * Direct robust WABA API send with database queue logging
      */
-    public function send_direct($apiUrl, $apiKey, $recipient, $templateName, $parameters, $branchID = null, $language = 'en', $feeRef = null)
+    public function send_direct($apiUrl, $apiKey, $recipient, $templateName, $parameters, $branchID = null, $language = 'en', $feeRef = null, $headerText = null)
     {
         // Direct sends are already in progress. The worker claims status 0.
         $data = array(
@@ -285,7 +285,14 @@ class Whatsapp_model extends CI_Model
             )
         );
 
-        if (!$paramComponents) unset($payload['template']['components']);
+        if (!$paramComponents) $payload['template']['components'] = [];
+        if ($headerText !== null) {
+            array_unshift($payload['template']['components'], [
+                'type' => 'header',
+                'parameters' => [['type' => 'text', 'text' => $headerText]],
+            ]);
+        }
+        if (!$payload['template']['components']) unset($payload['template']['components']);
 
         $ch = curl_init($endpoint);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);

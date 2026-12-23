@@ -29,3 +29,7 @@ ERROR - 2026-12-23 22:13:49 --> Fee payment WhatsApp request failed for branch 3
 ERROR - 2026-12-23 22:13:52 --> Retrying fee WhatsApp queue 10, HTTP 502
 ERROR - 2026-12-23 22:13:58 --> Fee payment WhatsApp request failed for branch 3, queue 10, HTTP 502
 ERROR - 2026-12-23 22:21:50 --> Fee payment WhatsApp request failed for branch 3, queue 11, HTTP 0
+ERROR - 2026-12-23 07:17:35 --> Severity: Warning --> Undefined property: CI_Loader::$saas_model C:\xampp\htdocs\ramom-v7.0\main_script_v7.0\application\views\layout\subscription_expiry_popup.php 12
+ERROR - 2026-12-23 07:17:35 --> Severity: error --> Exception: Call to a member function getSubscriptionExpiryDetails() on null C:\xampp\htdocs\ramom-v7.0\main_script_v7.0\application\views\layout\subscription_expiry_popup.php 12
+ERROR - 2026-12-23 07:44:42 --> Severity: Warning --> Undefined property: CI_Loader::$saas_model C:\xampp\htdocs\ramom-v7.0\main_script_v7.0\application\views\layout\subscription_expiry_popup.php 12
+ERROR - 2026-12-23 07:44:42 --> Severity: error --> Exception: Call to a member function getSubscriptionExpiryDetails() on null C:\xampp\htdocs\ramom-v7.0\main_script_v7.0\application\views\layout\subscription_expiry_popup.php 12

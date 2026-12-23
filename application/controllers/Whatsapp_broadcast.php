@@ -9,7 +9,7 @@ class Whatsapp_broadcast extends Admin_Controller
         if (!moduleIsEnabled('bulk_sms_and_email') || !get_permission('sendsmsmail', 'is_add')) access_denied();
         $this->load->model('whatsapp_broadcast_model', 'broadcast');
         $this->load->model('whatsapp_model');
-        $this->broadcast->ensure_schema();
+        $this->load->model('Whatsapp_wallet_model', 'waWallet');
     }
 
     private function reply($data, $code = 200)
@@ -25,19 +25,27 @@ class Whatsapp_broadcast extends Admin_Controller
         return $branch;
     }
 
-    private function template($branch)
+    private function wallet($branch)
     {
-        $t = $this->db->get_where('whatsapp_broadcast_templates', array('id' => (int) $this->input->post('template_id'), 'branch_id' => $branch))->row_array();
-        if (!$t) throw new RuntimeException('Select a saved approved template.');
-        return $t;
+        return ['balance' => $this->waWallet->balance($branch), 'price' => Whatsapp_wallet_model::PRICE];
     }
 
-    private function due_date($template)
+    private function checkSettings($branch, $template)
     {
-        $date = (string) $this->input->post('due_date');
-        if (in_array('due_date', json_decode($template['field_map'], true), true)) {
-            $d = DateTime::createFromFormat('!Y-m-d', $date);
-            if (!$d || $d->format('Y-m-d') !== $date) throw new RuntimeException('Select a valid payment due date.');
+        if (!$template['name'] || !$template['language']) {
+            throw new RuntimeException('The approved reminder name and language must be configured before sending.');
+        }
+        if (empty($branch['whatsapp_status']) || !trim((string) $branch['whatsapp_api_key'])) {
+            throw new RuntimeException('Enable WhatsApp and save the API key under Fee Payment Alerts.');
+        }
+    }
+
+    private function due_date()
+    {
+        $date = $this->input->post('due_date');
+        if (!is_string($date) || !preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $date)
+            || !checkdate((int) substr($date, 5), (int) substr($date, 8), (int) substr($date, 0, 4))) {
+            throw new RuntimeException('Select a valid payment due date.');
         }
         return $date;
     }
@@ -46,7 +54,6 @@ class Whatsapp_broadcast extends Admin_Controller
     {
         $this->data['branches'] = is_superadmin_loggedin() ? $this->db->select('id,name')->get('branch')->result_array() : array();
         $this->data['branch_id'] = is_superadmin_loggedin() ? '' : get_loggedin_branch_id();
-        $this->data['fields'] = $this->broadcast->fields();
         $this->data['title'] = 'WhatsApp Template Message Send';
         $this->data['sub_page'] = 'sendsmsmail/whatsapp';
         $this->data['main_menu'] = 'sendsmsmail';
@@ -58,19 +65,23 @@ class Whatsapp_broadcast extends Admin_Controller
         if ($this->input->method() !== 'post') { $this->reply(array('error' => 'POST required.'), 405); return; }
         try {
             $branch = $this->branch();
+            $template = $this->broadcast->reminder();
             $action = $this->input->post('action');
             if ($action === 'load') {
                 $job = $this->session->userdata('wa_broadcast_job');
-                $this->reply(array('templates' => $this->db->get_where('whatsapp_broadcast_templates', array('branch_id' => $branch['id']))->result_array(),
+                if ($job && $job['template'] !== $template) {
+                    $this->session->unset_userdata('wa_broadcast_job');
+                    $job = null;
+                }
+                $this->reply(array('templates' => [$template], 'wallet' => $this->wallet($branch['id']),
+                    'configured' => !empty($branch['whatsapp_status']) && !empty($branch['whatsapp_api_key']) && $template['name'] && $template['language'],
                     'classes' => $this->db->select('id,name')->get_where('class', array('branch_id' => $branch['id']))->result_array(),
                     'job' => $job && $job['branch_id'] == $branch['id'] ? $this->progress($job) : null));
-            } elseif ($action === 'save_template') {
-                $this->save_template($branch['id']);
             } elseif ($action === 'students') {
                 $this->reply(array('students' => $this->broadcast->students($branch['id'], (int) $this->input->post('class_id'))));
             } elseif ($action === 'preview' || $action === 'start') {
-                $template = $this->template($branch['id']);
-                $date = $this->due_date($template);
+                if ($this->input->post('template_id') !== $template['id']) throw new RuntimeException('Select the approved fee reminder.');
+                $date = $this->due_date();
                 $mode = $this->input->post('student_mode');
                 if (!in_array($mode, array('all', 'selected'), true)) throw new RuntimeException('Choose all or selected students.');
                 $ids = $this->input->post('students');
@@ -80,12 +91,15 @@ class Whatsapp_broadcast extends Admin_Controller
                 $students = $this->broadcast->students($branch['id'], $class, $mode === 'selected' ? $ids : array());
                 if (!$students || ($mode === 'selected' && count($students) !== count($ids))) throw new RuntimeException('Select valid students from this class and current session.');
                 if ($action === 'preview') {
-                    $values = $this->broadcast->values($students[0], $branch, $template, $date);
+                    $values = $this->broadcast->values($students[0], $branch, $date);
                     $body = preg_replace_callback('/\{\{\s*(\d+)\s*\}\}/', function ($m) use ($values) { return $values['parameters'][(int) $m[1] - 1]; }, $template['body']);
-                    $this->reply(array('body' => $body, 'student' => $students[0]['student_name'], 'count' => count($students)));
+                    $this->reply(array('body' => $template['header'] . "\n\n" . $body, 'pending' => $values['pending'], 'student' => $students[0]['student_name'], 'count' => count($students)));
                     return;
                 }
-                if (empty($branch['whatsapp_api_key']) || empty($branch['whatsapp_api_url']) || (isset($branch['whatsapp_status']) && !$branch['whatsapp_status'])) throw new RuntimeException('Enable WhatsApp and save the API URL and key in School Settings.');
+                $this->checkSettings($branch, $template);
+                if ($this->waWallet->balance($branch['id']) < Whatsapp_wallet_model::PRICE) {
+                    throw new RuntimeException('Insufficient WhatsApp wallet balance. Top up before sending.');
+                }
                 $target = $this->input->post('recipient');
                 if (!in_array($target, array('student', 'parent'), true)) throw new RuntimeException('Choose a recipient type.');
                 $old = $this->session->userdata('wa_broadcast_job');
@@ -108,31 +122,9 @@ class Whatsapp_broadcast extends Admin_Controller
         }
     }
 
-    private function save_template($branch)
-    {
-        $name = trim((string) $this->input->post('name'));
-        $language = trim((string) $this->input->post('language'));
-        $body = trim((string) $this->input->post('body'));
-        if (!preg_match('/^[a-z0-9_]{1,150}$/D', $name) || !preg_match('/^[a-z]{2,3}(?:_[A-Z]{2})?$/D', $language) || !$body || strlen($body) > 10000) throw new RuntimeException('Enter the exact approved template name, language code and body.');
-        if ($this->input->post('approved') !== '1') throw new RuntimeException('Confirm this template is already approved by WhatsApp.');
-        $ids = $this->broadcast->placeholders($body);
-        $rest = preg_replace('/\{\{\s*\d+\s*\}\}/', '', $body);
-        if (strpos($rest, '{{') !== false || strpos($rest, '}}') !== false || ($ids && $ids !== range(1, count($ids)))) throw new RuntimeException('Use sequential numbered body variables: {{1}}, {{2}}, etc.');
-        $map = $this->input->post('mapping');
-        $map = is_array($map) ? array_values($map) : array();
-        if (count($map) !== count($ids) || array_diff($map, array_keys($this->broadcast->fields()))) throw new RuntimeException('Map every template variable to a field.');
-        $reminder = $this->input->post('fee_reminder') === '1';
-        if ($reminder && (!in_array('pending_amount', $map, true) || !in_array('due_date', $map, true))) throw new RuntimeException('Fee reminders need pending amount and due date variables.');
-        $data = array('branch_id' => $branch, 'name' => $name, 'language' => $language, 'body' => $body, 'field_map' => json_encode($map), 'fee_reminder' => (int) $reminder);
-        $existing = $this->db->get_where('whatsapp_broadcast_templates', array('branch_id' => $branch, 'name' => $name, 'language' => $language))->row_array();
-        if ($existing) $this->db->where('id', $existing['id'])->update('whatsapp_broadcast_templates', $data);
-        else $this->db->insert('whatsapp_broadcast_templates', $data);
-        $this->reply(array('saved' => true));
-    }
-
     private function progress($job)
     {
-        return array_intersect_key($job, array_flip(array('token', 'next', 'accepted', 'failed', 'skipped', 'last'))) + array('total' => count($job['ids']));
+        return array_intersect_key($job, array_flip(array('token', 'next', 'accepted', 'failed', 'skipped', 'last'))) + array('total' => count($job['ids']), 'wallet' => $this->wallet($job['branch_id']));
     }
 
     private function step($branch)
@@ -141,21 +133,38 @@ class Whatsapp_broadcast extends Admin_Controller
         $job = $this->session->userdata('wa_broadcast_job');
         if (!$job || $job['branch_id'] != $branch['id'] || !hash_equals($job['token'], (string) $this->input->post('token'))) throw new RuntimeException('Broadcast session expired. Reload the page.');
         if ($job['session_id'] != get_session_id()) throw new RuntimeException('Return to the academic session in which this broadcast was started.');
-        if (empty($branch['whatsapp_status']) || empty($branch['whatsapp_api_key']) || empty($branch['whatsapp_api_url'])) throw new RuntimeException('WhatsApp is disabled or its API configuration is missing.');
+        if ($job['template'] !== $this->broadcast->reminder()) throw new RuntimeException('Template changed. Reload the page.');
+        $this->checkSettings($branch, $job['template']);
         if ((int) $this->input->post('next') !== $job['next'] || $job['next'] >= count($job['ids'])) { $this->reply($this->progress($job)); return; }
         $students = $this->broadcast->students($branch['id'], $job['class_id'], array($job['ids'][$job['next']]));
         $status = 'skipped';
         $message = 'Student no longer active in this class.';
         if ($students) {
             $s = $students[0];
-            $values = $this->broadcast->values($s, $branch, $job['template'], $job['date']);
+            $values = $this->broadcast->values($s, $branch, $job['date']);
             $phone = $this->whatsapp_model->format_number($job['recipient'] === 'parent' ? $s['parent_mobile'] : $s['mobileno']);
             $message = $s['student_name'] . ': ';
-            if ($job['template']['fee_reminder'] && $values['pending'] <= 0) $message .= 'Skipped — no pending fees.';
+            if ($values['pending'] <= 0) $message .= 'Skipped — no pending fees.';
             elseif (!$phone) $message .= 'Skipped — missing or invalid mobile number.';
             elseif (in_array('', $values['parameters'], true)) $message .= 'Skipped — a required database value is missing.';
             else {
-                $r = $this->whatsapp_model->send_direct($branch['whatsapp_api_url'], $branch['whatsapp_api_key'], $phone, $job['template']['name'], $values['parameters'], $branch['id'], $job['template']['language']);
+                $ref = 'broadcast_' . $job['token'] . '_' . $job['next'];
+                if (!$this->waWallet->reserve($branch['id'], $ref)) {
+                    throw new RuntimeException('Broadcast paused. Check your wallet balance and resume after topping up.');
+                }
+                $r = null;
+                try {
+                    $url = trim((string) $branch['whatsapp_api_url']) ?: 'https://waba.kkwebmart.in/api/v1';
+                    $r = $this->whatsapp_model->send_direct($url, trim($branch['whatsapp_api_key']), $phone,
+                        $job['template']['name'], $values['parameters'], $branch['id'], $job['template']['language']);
+                } catch (Throwable $e) {
+                    log_message('error', 'WhatsApp broadcast request failed for ' . $ref);
+                    $r = ['status' => false, 'http_code' => 0, 'queue_id' => 0];
+                } finally {
+                    if (!$this->waWallet->finishSend($branch['id'], $ref, !empty($r['status']))) {
+                        log_message('error', 'WhatsApp broadcast wallet settlement failed for ' . $ref);
+                    }
+                }
                 $status = $r['status'] ? 'accepted' : 'failed';
                 $message .= $r['status'] ? 'Accepted by WhatsApp provider.' : 'Not confirmed by provider (HTTP ' . $r['http_code'] . ', log #' . $r['queue_id'] . ').';
             }
