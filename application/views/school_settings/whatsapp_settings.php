@@ -19,6 +19,7 @@ if (!empty($whatsapp['backend_enable_chat']) && $whatsapp['backend_enable_chat']
             </header>
             <?php echo form_open('school_settings/saveWhatsappApiConfig' . $url, array('class' => 'form-horizontal frm-submit-data')); ?>
                 <div class="panel-body">
+                    <p class="text-muted">Fee alerts use the WhatsApp AI wallet. Each unique number costs &#8377;0.25 per alert. Alerts pause when funds are insufficient.</p>
                     <div class="form-group mt-md">
                         <label class="col-md-3 control-label"><?=translate('whatsapp_notifications');?></label>
                         <div class="col-md-6">

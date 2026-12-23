@@ -5,6 +5,7 @@ class Whatsapp_ai_model extends CI_Model
 {
     const URL = 'https://waba.kkwebmart.in/api/v1';
     const MODELS = ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'];
+    const DEFAULT_BRANCH = 0;
 
     protected function row($branch)
     {
@@ -12,15 +13,58 @@ class Whatsapp_ai_model extends CI_Model
         return $this->db->get_where('wa_ai_settings', ['branch_id' => $branch])->row_array() ?: [];
     }
 
+    protected function keySource($branch, $type)
+    {
+        $field = $type . '_key';
+        $row = $this->row($branch);
+        if (!empty($row[$field])) return 'custom';
+        if ((int)$branch !== self::DEFAULT_BRANCH) {
+            $global = $this->row(self::DEFAULT_BRANCH);
+            if (!empty($global[$field])) return 'default';
+        }
+        return 'none';
+    }
+
+    protected function resolveKey($branch, $type)
+    {
+        $field = $type . '_key';
+        $row = $this->row($branch);
+        if (!empty($row[$field])) {
+            return ['key' => $this->open($row[$field], $branch . ':' . $field), 'source' => 'custom'];
+        }
+        if ((int)$branch !== self::DEFAULT_BRANCH) {
+            $global = $this->row(self::DEFAULT_BRANCH);
+            if (!empty($global[$field])) {
+                return ['key' => $this->open($global[$field], self::DEFAULT_BRANCH . ':' . $field), 'source' => 'default'];
+            }
+        }
+        return ['key' => '', 'source' => 'none'];
+    }
+
+    protected function resolveModel($branch)
+    {
+        $row = $this->row($branch);
+        if (!empty($row['model']) && in_array($row['model'], self::MODELS, true)) return $row['model'];
+        if ((int)$branch !== self::DEFAULT_BRANCH) {
+            $global = $this->row(self::DEFAULT_BRANCH);
+            if (!empty($global['model']) && in_array($global['model'], self::MODELS, true)) return $global['model'];
+        }
+        return self::MODELS[0];
+    }
+
     public function settings($branch)
     {
         $row = $this->row($branch);
+        $waSource = $this->keySource($branch, 'wa');
+        $aiSource = $this->keySource($branch, 'ai');
         return [
             'url' => self::URL,
-            'model' => $row['model'] ?? self::MODELS[0],
+            'model' => $this->resolveModel($branch),
             'auto_reply' => !empty($row['auto_reply']),
-            'wa' => !empty($row['wa_key']),
-            'ai' => !empty($row['ai_key']),
+            'wa' => $waSource !== 'none',
+            'ai' => $aiSource !== 'none',
+            'wa_source' => $waSource,
+            'ai_source' => $aiSource,
         ];
     }
 
@@ -56,38 +100,94 @@ class Whatsapp_ai_model extends CI_Model
         return $plain;
     }
 
-    public function apply($branch, $input)
+    public function apply($branch, $input, $isSuperadmin = true)
     {
+        $branch = (int)$branch;
+        $isDefault = $branch === self::DEFAULT_BRANCH;
         $action = $input['action'] ?? '';
+        if (!in_array($action, ['wa','ai','save'], true)) {
+            throw new RuntimeException('Invalid action.');
+        }
+        if ($isDefault && !$isSuperadmin) {
+            throw new RuntimeException('Only superadmin can manage default API keys.');
+        }
+        if (!$isSuperadmin) {
+            if ($action !== 'save' || !empty($input['wa_key']) || !empty($input['ai_key'])
+                || !empty($input['clear_wa']) || !empty($input['clear_ai'])) {
+                throw new RuntimeException('Only superadmin can manage API keys.');
+            }
+            $row = $this->row($branch);
+            $autoReply = empty($input['auto_reply']) ? 0 : 1;
+            $hasWa = $this->keySource($branch, 'wa') !== 'none';
+            $hasAi = $this->keySource($branch, 'ai') !== 'none';
+            if ($autoReply && (!$hasWa || !$hasAi)) {
+                throw new RuntimeException('API keys are not configured yet. Please contact the superadmin.');
+            }
+            $data = [
+                'branch_id' => $branch,
+                'model' => $this->resolveModel($branch),
+                'wa_key' => $row['wa_key'] ?? '',
+                'ai_key' => $row['ai_key'] ?? '',
+                'auto_reply' => $autoReply,
+            ];
+            $this->install();
+            if (!$this->db->replace('wa_ai_settings', $data)) throw new RuntimeException('Could not save settings.');
+            return 'Settings saved.';
+        }
         $model = $input['model'] ?? '';
-        if (!in_array($action, ['wa','ai','save'], true) || !in_array($model, self::MODELS, true)) {
+        if (!in_array($model, self::MODELS, true)) {
             throw new RuntimeException('Invalid action or model.');
         }
         $row = $this->row($branch);
-        $data = ['branch_id' => $branch, 'model' => $model, 'auto_reply' => empty($input['auto_reply']) ? 0 : 1];
+        $data = [
+            'branch_id' => $branch,
+            'model' => $model,
+            'auto_reply' => $isDefault ? 0 : (empty($input['auto_reply']) ? 0 : 1),
+        ];
         foreach (['wa','ai'] as $type) {
             if ($action !== 'save' && $action !== $type) continue;
             $field = $type . '_key';
+            $clearField = 'clear_' . $type;
             $key = $input[$field] ?? '';
             if (!is_string($key) || !preg_match('/^[!-~]{0,1024}$/D', $key)) throw new RuntimeException('Check the API key for spaces or invalid characters.');
             $saved = $row[$field] ?? '';
             $context = $branch . ':' . $field;
             if ($action === $type) {
-                if (!$key && !$saved) throw new RuntimeException('Enter an API key first.');
-                return $this->probe($type, $key ?: $this->open($saved, $context), $model);
+                $effective = $key !== '' ? $key : $this->resolveKey($branch, $type)['key'];
+                if ($effective === '') throw new RuntimeException('Enter an API key first.');
+                return $this->probe($type, $effective, $model);
             }
-            $data[$field] = $key !== '' ? $this->seal($key, $context) : $saved;
+            if (!$isDefault && !empty($input[$clearField])) {
+                $data[$field] = '';
+            } else {
+                $data[$field] = $key !== '' ? $this->seal($key, $context) : $saved;
+            }
         }
-        if ($data['auto_reply'] && (!$data['wa_key'] || !$data['ai_key'])) {
-            throw new RuntimeException('Add both keys before selecting auto reply.');
+        if (!$isDefault && $data['auto_reply']) {
+            $global = $this->row(self::DEFAULT_BRANCH);
+            $hasWa = !empty($data['wa_key']) || !empty($global['wa_key']);
+            $hasAi = !empty($data['ai_key']) || !empty($global['ai_key']);
+            if (!$hasWa || !$hasAi) {
+                throw new RuntimeException('Configure both default or custom keys before enabling auto reply.');
+            }
         }
         $this->install();
         if (!$this->db->replace('wa_ai_settings', $data)) throw new RuntimeException('Could not save settings.');
-        return 'Settings saved.';
+        return $isDefault ? 'Default API settings saved.' : 'Settings saved.';
     }
 
     public function install()
     {
+        $required = ['wa_ai_settings','wa_ai_hooks','wa_ai_inbox','wa_ai_exam_menu',
+            'wa_ai_wallet','wa_ai_transactions','wa_ai_cashfree','wa_ai_payu'];
+        $missing = false;
+        foreach ($required as $table) {
+            if (!$this->db->table_exists($table)) {
+                $missing = true;
+                break;
+            }
+        }
+        if (!$missing) return;
         if (!is_readable(APPPATH.'whatsapp_ai.sql')) throw new RuntimeException('Deploy application/whatsapp_ai.sql first.');
         foreach (explode(';', file_get_contents(APPPATH.'whatsapp_ai.sql')) as $sql) {
             if (preg_match('/CREATE TABLE IF NOT EXISTS (wa_ai_\w+)/', $sql, $m) && !$this->db->table_exists($m[1])) {

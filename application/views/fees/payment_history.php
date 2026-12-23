@@ -1,5 +1,5 @@
 <?php
-$widget = (is_superadmin_loggedin() ? 3 : 4);
+$widget = (is_superadmin_loggedin() ? 2 : 3);
 $currency_symbol = $global_config['currency_symbol'];
 ?>
 <div class="row">
@@ -12,7 +12,7 @@ $currency_symbol = $global_config['currency_symbol'];
 			<div class="panel-body">
 				<div class="row mb-sm">
 				<?php if (is_superadmin_loggedin() ): ?>
-					<div class="col-md-3">
+					<div class="col-md-2">
 						<div class="form-group">
 							<label class="control-label"><?=translate('branch')?> <span class="required">*</span></label>
 							<?php
@@ -40,7 +40,8 @@ $currency_symbol = $global_config['currency_symbol'];
 								$arrayVia = array(
 									'' => translate('select'),
 									'all' => translate('both'),
-									'online' => "Online",
+									'upi' => 'UPI',
+                                    'online' => 'Online',
 									'cash' => "Cash",
 								);
 								echo form_dropdown("payment_via", $arrayVia, set_value('payment_via'), "class='form-control' required
@@ -48,7 +49,12 @@ $currency_symbol = $global_config['currency_symbol'];
 							?>
 						</div>
 					</div>
-					<div class="col-md-<?php echo $widget; ?> mb-sm">
+					<div class="col-md-3 mb-sm">
+                        <label class="control-label" for="report_view">Report View</label>
+                        <?=form_dropdown('report_view', ['details' => 'Detailed', 'type' => 'By Fee Type'],
+                            set_value('report_view', 'details'), 'class="form-control" id="report_view"')?>
+                    </div>
+                    <div class="col-md-3 mb-sm">
 						<div class="form-group">
 							<label class="control-label"><?php echo translate('date'); ?> <span class="required">*</span></label>
 							<div class="input-group">
@@ -76,7 +82,43 @@ $currency_symbol = $global_config['currency_symbol'];
 			<div class="panel-body">
 				<div class="mb-md mt-md">
 					<div class="export_title"><?=get_type_name_by_id('branch', $branch_id) . " - " . translate('fees_payment_history')?></div>
-					<table class="table table-bordered table-condensed table-hover mb-none tbr-top table-export">
+					<?php if ($report['byType'] || $report['via'] === 'all'): ?>
+                    <?php
+                    $columns = ['cash' => 'Cash', 'upi' => 'UPI'];
+                    if ($report['hasOther']) {
+                        $columns['subtotal'] = 'Cash + UPI';
+                        $columns['other'] = 'Other';
+                    }
+                    $columns['total'] = $report['hasOther'] ? 'Total Paid' : 'Total (Cash + UPI)';
+                    $byType = $report['byType'];
+                    ?>
+                    <table class="table table-bordered table-condensed mb-lg <?= $byType ? 'table-export' : '' ?>">
+                        <thead><tr>
+                            <th><?= $byType ? translate('fees_type') : 'Collection' ?></th>
+                            <?php foreach ($columns as $title): ?>
+                                <th class="text-right"><?= $title ?></th>
+                            <?php endforeach; ?>
+                        </tr></thead>
+                        <tbody>
+                        <?php foreach ($report['groups'] as $label => $values): ?>
+                            <tr>
+                                <td><?= html_escape($label) ?></td>
+                                <?php foreach ($columns as $key => $title): ?>
+                                    <td class="text-right"><?= currencyFormat($values[$key] / 100) ?></td>
+                                <?php endforeach; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                        <tfoot><tr class="active">
+                            <th><?= translate('total_paid') ?></th>
+                            <?php foreach ($columns as $key => $title): ?>
+                                <th class="text-right"><?= currencyFormat($report['totals'][$key] / 100) ?></th>
+                            <?php endforeach; ?>
+                        </tr></tfoot>
+                    </table>
+                    <?php endif; ?>
+                    <?php if (!$report['byType']): ?>
+                    <table class="table table-bordered table-condensed table-hover mb-none tbr-top table-export">
 						<thead>
 							<tr>
 								<th><?=translate('sl')?></th>
@@ -126,16 +168,9 @@ $currency_symbol = $global_config['currency_symbol'];
 								} else {
 									echo get_type_name_by_id('staff', $row['collect_by']);
 								} ?></td>
-								<td><?php echo $row['pay_via'];?></td>
-								<td><?php
-								if (empty($row['transport_fee_details_id'])) {
-									echo $row['type_name'];
-								} else {
-									$getMonths = $this->app_lib->getMonthslist();
-									echo translate('transport_fees') . " - " . $getMonths[$row['type_name']];
-
-								} ?></td>
-								<td><?php echo currencyFormat($sub_total_fees);?></td>
+								<td><?=html_escape($row['pay_via'])?></td>
+                                <td><?=html_escape($row['fee_label'])?></td>
+                                <td><?php echo currencyFormat($sub_total_fees);?></td>
 								<td><?php echo currencyFormat($row['amount']);?></td>
 								<td><?php echo currencyFormat($row['discount']);?></td>
 								<td><?php echo currencyFormat($row['fine']);?></td>
@@ -163,6 +198,7 @@ $currency_symbol = $global_config['currency_symbol'];
 							</tr>
 						</tfoot>
 					</table>
+                    <?php endif; ?>
 				</div>
 			</div>
 		</section>

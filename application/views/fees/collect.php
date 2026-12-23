@@ -869,6 +869,12 @@ if (moduleIsEnabled('transport')) {
 		<?php echo form_open('fees/selectedFeesPay', array('class' => 'frm-submit' )); ?>
 		<input type="hidden" name="print_now" id="print_now_input" value="0">
 		<div class="panel-body">
+			<div id="bulkPaymentField" class="row hidden-print" style="display:none">
+				<div class="col-sm-6 col-md-4 mb-sm">
+					<label for="bulkPaymentMethod"><?=translate('payment_method')?> (All selected fees)</label>
+					<select id="bulkPaymentMethod" class="form-control"></select>
+				</div>
+			</div>
 			<div id="printResult" class="pt-sm pb-sm">
 				<div class="table-responsive">						
 					<table class="table table-bordered table-condensed text-dark" id="feeCollect">
@@ -944,6 +950,32 @@ if (moduleIsEnabled('transport')) {
 <script type="text/javascript">
 	var branchID = "<?php echo $basic['branch_id']; ?>";
 	var studentID = "<?php echo $basic['enroll_id']; ?>";
+	function showSelectedFees(response) {
+		var $table = $('#feeCollect').html(response);
+		var $methods = $table.find('select[name$="[pay_via]"]');
+		var $bulk = $('#bulkPaymentMethod').off('change.bulkFees').empty();
+		$('#bulkPaymentField').toggle($methods.length > 1);
+		if ($methods.length < 2) return;
+
+		$bulk.append(new Option('Mixed methods', ''));
+		$bulk.find('option').prop('disabled', true);
+		$methods.first().find('option').each(function() {
+			if (this.value && !this.disabled) $bulk.append(new Option(this.text, this.value));
+		});
+
+		function syncBulkMethod() {
+			var first = $methods.first().val();
+			var mixed = $methods.filter(function() { return this.value !== first; }).length > 0;
+			$bulk.val(mixed ? '' : first);
+		}
+
+		$bulk.on('change.bulkFees', function() {
+			if (this.value) $methods.val(this.value).trigger('change');
+		});
+		$methods.on('change.bulkFees', syncBulkMethod);
+		syncBulkMethod();
+	}
+
 	$(".fee-selectAll").on("change", function(ev)
 	{
 		var $chcks = $(this).parents("table").find("tbody input[type='checkbox']");
@@ -1017,7 +1049,7 @@ if (moduleIsEnabled('transport')) {
                 dataType: "html",
                 cache: false,
                 success: function (response) {
-                    $("#feeCollect").html(response);
+                    showSelectedFees(response);
                     $("#dont_print_input").val(0);
                 },
                 complete: function () {
@@ -1072,7 +1104,7 @@ if (moduleIsEnabled('transport')) {
                 dataType: "html",
                 cache: false,
                 success: function (response) {
-                    $("#feeCollect").html(response);
+                    showSelectedFees(response);
                     $("#print_now_input").val(0);
                 },
                 complete: function () {

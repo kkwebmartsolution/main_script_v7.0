@@ -34,7 +34,7 @@ class Whatsapp_ai extends CI_Controller
 
     public function webhook($branch='')
     {
-        if ($this->input->method() !== 'post' || !preg_match('/^[1-9][0-9]{0,8}$/D',$branch)) {
+        if ($this->input->method() !== 'post' || !preg_match('/^(?:0|[1-9][0-9]{0,8})$/D',$branch)) {
             show_404();
             return;
         }

@@ -58,7 +58,7 @@ class Whatsapp_model extends CI_Model
             return array('status' => false, 'message' => 'WhatsApp notifications disabled for branch ' . $branchID);
         }
 
-        $apiKey = !empty($branch['whatsapp_api_key']) ? trim($branch['whatsapp_api_key']) : 'kkwaba_live_6Zl4DD-P-JylxkORDszcDvDg_jreH6RS0OdPGdWKx_0';
+        $apiKey = trim($branch['whatsapp_api_key'] ?? '');
         $apiUrl = !empty($branch['whatsapp_api_url']) ? trim($branch['whatsapp_api_url']) : 'https://waba.kkwebmart.in/api/v1';
         $templateName = !empty($branch['whatsapp_template_name']) ? trim($branch['whatsapp_template_name']) : 'payment_rcv_school';
 
@@ -73,8 +73,9 @@ class Whatsapp_model extends CI_Model
 
         $recipients = array();
 
-        // Guardian / Parent
-        if ($notify_parent == 1 && !empty($student['parent_id'])) {
+        // The school receipt is billed once, for the student's number only.
+        $studentReceipt = $templateName === 'payment_rcv_school';
+        if (!$studentReceipt && $notify_parent == 1 && !empty($student['parent_id'])) {
             $parent = $this->db->select('name,mobileno')->where('id', $student['parent_id'])->get('parent')->row_array();
             if (!empty($parent['mobileno'])) {
                 $formatted = $this->format_number($parent['mobileno']);
@@ -87,15 +88,6 @@ class Whatsapp_model extends CI_Model
         // Student
         if ($notify_student == 1 && !empty($student['mobileno'])) {
             $formatted = $this->format_number($student['mobileno']);
-            if ($formatted) {
-                $recipients[] = $formatted;
-            }
-        }
-
-        // The school receipt template also notifies the branch admin.
-        // Keep student/parent notification preferences and deduplicate shared numbers.
-        if ($templateName === 'payment_rcv_school' && !empty($branch['mobileno'])) {
-            $formatted = $this->format_number($branch['mobileno']);
             if ($formatted) {
                 $recipients[] = $formatted;
             }
@@ -151,11 +143,32 @@ class Whatsapp_model extends CI_Model
             $receipt           // {{5}}
         );
 
-        // 5. Send message to all recipients via direct reliable WABA cURL
+        // Static header and footer are part of the approved template.
+        $language = $studentReceipt ? 'en_US' : 'en';
+        $this->load->model('Whatsapp_wallet_model', 'waWallet');
         $results = array();
         $allAccepted = true;
         foreach ($recipients as $recipient) {
-            $res = $this->send_direct($apiUrl, $apiKey, $recipient, $templateName, $parameters, $branchID);
+            try {
+                $ref = 'fee_' . bin2hex(random_bytes(16));
+                if (!$this->waWallet->reserve($branchID, $ref)) {
+                    log_message('error', 'Fee WhatsApp wallet reservation unavailable for branch ' . $branchID);
+                    $results[$recipient] = array('status' => false, 'message' => 'Wallet funds unavailable');
+                    $allAccepted = false;
+                    continue;
+                }
+                $res = null;
+                try {
+                    $res = $this->send_direct($apiUrl, $apiKey, $recipient, $templateName, $parameters, $branchID, $language, $ref);
+                } finally {
+                    if (!$this->waWallet->finishSend($branchID, $ref, !empty($res['status']))) {
+                        log_message('error', 'Fee WhatsApp wallet settlement failed for ' . $ref);
+                    }
+                }
+            } catch (Throwable $e) {
+                log_message('error', 'Fee WhatsApp processing failed for branch ' . $branchID . ', reference ' . ($ref ?? 'unknown'));
+                return array('status' => false, 'message' => 'Fee notification processing failed', 'results' => $results);
+            }
             $results[$recipient] = $res;
             if (empty($res['status'])) {
                 $allAccepted = false;
@@ -223,17 +236,17 @@ class Whatsapp_model extends CI_Model
     /**
      * Direct robust WABA API send with database queue logging
      */
-    public function send_direct($apiUrl, $apiKey, $recipient, $templateName, $parameters, $branchID = null, $language = 'en')
+    public function send_direct($apiUrl, $apiKey, $recipient, $templateName, $parameters, $branchID = null, $language = 'en', $feeRef = null)
     {
-        // 1. Insert into queue with status 0
+        // Direct sends are already in progress. The worker claims status 0.
         $data = array(
             'branch_id' => $branchID,
             'recipient' => $recipient,
             'template_name' => $templateName,
             'parameters' => json_encode($parameters),
             'api_url' => $apiUrl,
-            'api_key' => $apiKey,
-            'status' => 0,
+            'api_key' => '',
+            'status' => 1,
             'created_at' => date('Y-m-d H:i:s')
         );
         $this->db->insert('whatsapp_queue', $data);
@@ -279,17 +292,32 @@ class Whatsapp_model extends CI_Model
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
         curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        $headers = array(
             'Authorization: Bearer ' . $apiKey,
             'Content-Type: application/json',
             'Accept: application/json'
-        ));
+        );
+        if ($feeRef !== null) {
+            $headers[] = 'Idempotency-Key: ' . $feeRef;
+        }
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
+        // Keep one queue row and wallet reservation. Never retry an ambiguous timeout.
+        for ($attempt = 1; ; $attempt++) {
+            $response = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr = curl_error($ch);
+            $gatewayFailure = $httpCode === 502 && trim((string) $response) === 'error code: 502';
+            $connectionFailure = in_array(curl_errno($ch), [CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT], true);
+            if ($feeRef === null || $attempt >= 2 || (!$gatewayFailure && !$connectionFailure)) {
+                break;
+            }
+            log_message('error', 'Retrying fee WhatsApp queue ' . $queueId . ', HTTP ' . $httpCode);
+            sleep(2);
+            curl_setopt($ch, CURLOPT_FRESH_CONNECT, true);
+        }
         curl_close($ch);
 
         $decoded = json_decode((string) $response, true);
@@ -499,9 +527,9 @@ class Whatsapp_model extends CI_Model
                     'branch_id' => $branchID,
                     'recipient' => $formatted,
                     'template_name' => $templateName . " [$label]",
-                    'parameters' => json_encode(array($otp)),
+                    'parameters' => '[]',
                     'api_url' => $apiUrl,
-                    'api_key' => $apiKey,
+                    'api_key' => '',
                     'status' => 2,
                     'response' => $response,
                     'created_at' => date('Y-m-d H:i:s'),
@@ -566,9 +594,9 @@ class Whatsapp_model extends CI_Model
             'branch_id' => $branchID,
             'recipient' => $recipient,
             'template_name' => 'direct_text_otp',
-            'parameters' => json_encode(array($message)),
+            'parameters' => '[]',
             'api_url' => $apiUrl,
-            'api_key' => $apiKey,
+            'api_key' => '',
             'status' => $status,
             'response' => $response ?: $curlErr,
             'created_at' => date('Y-m-d H:i:s'),

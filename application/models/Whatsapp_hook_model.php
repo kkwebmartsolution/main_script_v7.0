@@ -27,8 +27,10 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         foreach ($logs as $i=>$log) {
             $logs[$i]['created_at'] = (new DateTimeImmutable('@'.$log['received']))->setTimezone($ist)->format('Y-m-d H:i:s');
         }
-        return ['url'=>$this->callbackUrl($branch), 'linked'=>(bool)$this->hook($branch), 'logs'=>$logs,
-            'live'=>base_url() === self::SITE];
+        return ['url'=>$this->callbackUrl($branch), 'linked'=>(bool)$this->hook($branch),
+            'shared_linked'=>(int)$branch===0 ? (bool)$this->hook(0) : (bool)$this->hook(0),
+            'using_custom_wa'=>(int)$branch>0 && $this->keySource($branch,'wa')==='custom',
+            'logs'=>$logs, 'live'=>base_url() === self::SITE];
     }
 
     protected function request($key, $path, $method='GET', $body=null)
@@ -68,9 +70,13 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
 
     private function changeHook($branch,$action)
     {
-        $row = $this->row($branch);
-        if (empty($row['wa_key'])) throw new RuntimeException('Save the WhatsApp key first.');
-        $key = $this->open($row['wa_key'],$branch.':wa_key');
+        $branch = (int)$branch;
+        if ($branch > 0 && $action === 'register' && $this->keySource($branch,'wa') !== 'custom') {
+            throw new RuntimeException('This school uses the global default WhatsApp number via the Shared Global Webhook (/webhook/0). Add a custom WhatsApp API key to register a separate webhook.');
+        }
+        $waResolved = $this->resolveKey($branch,'wa');
+        if ($waResolved['key'] === '') throw new RuntimeException($branch === 0 ? 'Save the default WhatsApp key first.' : 'Save the custom WhatsApp key first.');
+        $key = $waResolved['key'];
         $me = $this->request($key,'/me');
         $account = $me['account']['id'] ?? '';
         if (!$account || !in_array('webhooks:manage',$me['key']['scopes'] ?? [],true)) {
@@ -107,13 +113,13 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             $this->db->delete('wa_ai_hooks',['branch_id'=>$branch]);
             $this->db->where('branch_id',$branch)->where_in('status',['queued','processing','recovering'])
                 ->update('wa_ai_inbox',['status'=>'disconnected','payload'=>null]);
-            return 'Webhook disconnected.';
+            return $branch === 0 ? 'Shared webhook disconnected.' : 'Webhook disconnected.';
         }
         if ($action !== 'register' || $link) throw new RuntimeException('Check the current registration first.');
         if (array_diff(['contacts:read','messages:send'],$me['key']['scopes'])) throw new RuntimeException('Enable contacts:read and messages:send.');
         $this->install();
         if ($this->db->get_where('wa_ai_hooks',['account_id'=>$account])->num_rows()) {
-            throw new RuntimeException('This account is already linked to another branch.');
+            throw new RuntimeException('This account is already linked to another webhook.');
         }
         $created = $this->request($key,'/webhooks','POST',['url'=>$url,'events'=>[self::EVENT]]);
         if (empty($created['secret']) || empty($created['id'])) throw new RuntimeException('Missing webhook ID or secret. Check SaaS.');
@@ -123,7 +129,7 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             $this->request($key,'/webhooks/'.rawurlencode($created['id']),'DELETE');
             throw new RuntimeException('Could not store registration.');
         }
-        return 'Webhook registered. Keep the CLI worker running.';
+        return $branch === 0 ? 'Shared global webhook registered. Keep the CLI worker running.' : 'Webhook registered. Keep the CLI worker running.';
     }
 
     public function receive($branch,$raw,$id,$signature)
@@ -138,11 +144,13 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         $data = $event['data'] ?? [];
         if (($event['account_id'] ?? '') !== $hook['account_id'] || ($event['event'] ?? '') !== self::EVENT ||
             empty($data['whatsapp_message_id']) || empty($data['contact_id'])) return 400;
+        $branch = (int)$branch;
         $row = $this->row($branch);
         $hash = hash('sha256',$data['whatsapp_message_id']);
         $text = trim((string)($data['text'] ?? ''));
         $status = 'queued';
-        if (empty($row['auto_reply'])) $status = 'auto reply off';
+        // Shared global webhook (branch 0) checks auto_reply per resolved school inside the worker.
+        if ($branch > 0 && empty($row['auto_reply'])) $status = 'auto reply off';
         elseif (($data['content_type'] ?? '') !== 'text' || $text === '' || strlen($text)>2048) {
             $status = 'unsupported message';
         }
@@ -289,9 +297,10 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             $line = $fallback[$intent][$lang] ?? $copy['greeting'];
             $language = ['en'=>'English','hi'=>'Hindi in Devanagari','hinglish'=>'Hinglish in Latin script','bn'=>'Bengali'][$lang];
             try {
-                $ai = $this->open($row['ai_key'],$branch.':ai_key');
+                $ai = $this->resolveKey($branch,'ai')['key'];
+                if ($ai === '') throw new RuntimeException('AI key missing');
                 $answer = $this->request($ai,'responses','POST',[
-                    'model'=>$row['model'], 'store'=>false, 'max_output_tokens'=>60,
+                    'model'=>$this->resolveModel($branch), 'store'=>false, 'max_output_tokens'=>60,
                     'instructions'=>'You are a warm school WhatsApp receptionist. Respond in '.$language.' to this social message in one short natural sentence. At most one emoji. For gratitude, acknowledge warmly. For OK, acknowledge briefly. For farewell, wish them well. Only greet on a greeting. No follow-up questions, advice, fees, school facts, promises, names, links or numbers.',
                     'input'=>$clean
                 ]);
@@ -311,7 +320,25 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
         return null;
     }
 
-    private function schoolReply($identity,$text,$sender,$row,$branch,&$feeFailed)
+    private function resolveSharedBranch($phone)
+    {
+        if (!$this->db->table_exists('wa_ai_settings')) return null;
+        $candidates = $this->db->select('branch_id,wa_key')->from('wa_ai_settings')
+            ->where('branch_id >',0)->where('auto_reply',1)->get()->result_array();
+        $matches = [];
+        foreach ($candidates as $cand) {
+            $candBranch = (int)$cand['branch_id'];
+            // Schools with their own registered custom webhook stay isolated on their own number.
+            if ($this->hook($candBranch)) continue;
+            $id = $this->identity($candBranch,$phone);
+            if ($id) $matches[] = ['branch'=>$candBranch,'identity'=>$id];
+        }
+        if (!$matches) return null;
+        if (count($matches) > 1) return ['ambiguous'=>true];
+        return $matches[0];
+    }
+
+    private function schoolReply($identity,$text,$sender,$row,$branch,&$feeFailed,$hookId='')
     {
         $lang = $this->replyLanguage($text);
         $copy = $this->replyCopy($lang);
@@ -322,7 +349,8 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
             try {
                 if (!$this->db->table_exists('wa_ai_exam_menu')) $this->install();
                 $this->load->model('Whatsapp_exam_model','exam_chat');
-                $key = hash('sha256',$branch.':'.$this->hook($branch)['hook_id'].':'.$sender);
+                $activeHook = $hookId !== '' ? $hookId : ($this->hook($branch)['hook_id'] ?? '');
+                $key = hash('sha256',$branch.':'.$activeHook.':'.$sender);
                 return $this->exam_chat->respond($key,$branch,$identity['enrollments'],$lang,$number ? (int)$text : null);
             } catch (Throwable $e) {
                 error_log('WhatsApp exam lookup failed: '.get_class($e).' in '.basename($e->getFile()).':'.$e->getLine());
@@ -358,33 +386,61 @@ class Whatsapp_hook_model extends Whatsapp_ai_model
 
     private function reply($job, &$tail)
     {
-        $branch = $job['branch_id'];
-        $row = $this->row($branch);
-        $link = $this->hook($branch);
-        if (empty($row['auto_reply']) || ($link['hook_id'] ?? '') !== $job['hook_id']) return 'paused';
-        $wa = $this->open($row['wa_key'],$branch.':wa_key');
+        $hookBranch = (int)$job['branch_id'];
+        $isShared = $hookBranch === 0;
+        $link = $this->hook($hookBranch);
+        if (($link['hook_id'] ?? '') !== $job['hook_id']) return 'paused';
+        if (!$isShared) {
+            $row = $this->row($hookBranch);
+            if (empty($row['auto_reply'])) return 'paused';
+        }
+        $wa = $this->resolveKey($hookBranch,'wa')['key'];
+        if ($wa === '') return 'missing key';
         $me = $this->request($wa,'/me');
         if (($me['account']['id'] ?? '') !== $link['account_id']) return 'wrong account';
-        $payload = json_decode($this->open($job['payload'],$branch.':'.$job['message_hash']),true);
+        $payload = json_decode($this->open($job['payload'],$hookBranch.':'.$job['message_hash']),true);
         [$contact,$text] = $payload;
         $sender = $payload[2] ?? '';
         $person = $this->request($wa,'/contacts/'.rawurlencode($contact));
         if (($person['id'] ?? '') !== $contact) return 'invalid contact';
         $phone = self::phone($person['phone'] ?? '');
         if ($sender && $sender !== $phone) return 'sender mismatch';
-        $identity = $this->identity($branch,$phone);
-        if (!$identity) return 'unregistered';
+        if ($isShared) {
+            $resolved = $this->resolveSharedBranch($phone);
+            if (!$resolved) return 'unregistered';
+            if (!empty($resolved['ambiguous'])) {
+                $tail = substr($phone,-4);
+                return 'multiple schools';
+            }
+            $branch = (int)$resolved['branch'];
+            $identity = $resolved['identity'];
+            $row = $this->row($branch);
+            if (empty($row['auto_reply'])) return 'paused';
+        } else {
+            $branch = $hookBranch;
+            $identity = $this->identity($branch,$phone);
+            if (!$identity) return 'unregistered';
+        }
         $tail = substr($phone,-4);
         $wallet = new Whatsapp_wallet_model();
-        if ($wallet->balance($branch)<Whatsapp_wallet_model::PRICE) return 'low balance';
+        if ($wallet->balance($branch)<Whatsapp_wallet_model::PRICE) {
+            if ($isShared) {
+                $this->db->where(['id'=>$job['id'],'status'=>$job['status']])
+                    ->update('wa_ai_inbox',['branch_id'=>$branch,'phone_tail'=>$tail]);
+            }
+            return 'low balance';
+        }
         $feeFailed = false;
-        $reply = $this->schoolReply($identity,$text,$sender,$row,$branch,$feeFailed);
+        $reply = $this->schoolReply($identity,$text,$sender,$row,$branch,$feeFailed,$job['hook_id']);
         $current = $this->row($branch);
-        if (empty($current['auto_reply']) || ($this->hook($branch)['hook_id'] ?? '') !== $job['hook_id']) return 'paused';
+        if (empty($current['auto_reply']) || ($this->hook($hookBranch)['hook_id'] ?? '') !== $job['hook_id']) return 'paused';
         // Commit the send boundary first. Never replay a possibly accepted POST.
+        // For shared webhook messages, assign branch_id as payload is cleared so the school sees its own log.
+        $update = ['status'=>'sending','payload'=>null,'phone_tail'=>$tail];
+        if ($isShared) $update['branch_id'] = $branch;
         $ok = $this->db->where(['id'=>$job['id'],'status'=>$job['status']])
             ->where('created_at >= NOW() - INTERVAL 15 MINUTE',null,false)
-            ->update('wa_ai_inbox',['status'=>'sending','payload'=>null,'phone_tail'=>$tail]);
+            ->update('wa_ai_inbox',$update);
         if (!$ok || $this->db->affected_rows()!==1) return 'send cancelled';
         foreach ((array)$reply as $index=>$page) {
             $ref = 'reply_'.$job['id'].'_'.$index;

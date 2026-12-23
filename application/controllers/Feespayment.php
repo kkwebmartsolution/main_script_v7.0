@@ -1584,7 +1584,9 @@ class Feespayment extends Admin_Controller
     private function savePaymentData($data)
     {
         // insert in DB
-        $this->db->insert('fee_payment_history', $data);
+        if (!$this->db->insert('fee_payment_history', $data)) {
+            throw new RuntimeException('Could not record fee payment');
+        }
         $payment_historyID = $this->db->insert_id();
 
         // transaction voucher save function
@@ -1599,9 +1601,14 @@ class Feespayment extends Admin_Controller
         }
 
         // send automatic whatsapp template message for online payment
-        $params = $this->session->userdata('params');
-        $student_id = !empty($params['student_id']) ? $params['student_id'] : (isset($data['student_id']) ? $data['student_id'] : null);
-        if (!empty($student_id)) {
+        // The paid allocation identifies the enrollment even after checkout clears the session.
+        $enrollID = null;
+        if (!empty($data['allocation_id'])) {
+            $enrollID = $this->db->get_where('fee_allocation', ['id' => $data['allocation_id']])->row('student_id');
+        } elseif (!empty($data['transport_fee_details_id'])) {
+            $enrollID = $this->db->get_where('transport_fee_details', ['id' => $data['transport_fee_details_id']])->row('enroll_id');
+        }
+        if (!empty($enrollID)) {
             $this->load->model('whatsapp_model');
             $netPaid = $data['amount'] + $data['fine'];
             $feeDescription = translate('online_fees_payment');
@@ -1615,7 +1622,9 @@ class Feespayment extends Admin_Controller
                 $feeDescription = translate('transport_fees') . ' (' . $this->app_lib->getMonthslist($month) . ')';
             }
             $receiptNo = 'REC-' . str_pad($payment_historyID, 5, '0', STR_PAD_LEFT);
-            $this->whatsapp_model->send_fee_payment_notification($student_id, $netPaid, $feeDescription, _d($data['date']), $receiptNo);
+            $this->whatsapp_model->send_fee_payment_notification($enrollID, $netPaid, $feeDescription, $data['date'], $receiptNo);
+        } else {
+            log_message('error', 'Missing enrollment for WhatsApp fee receipt ' . $payment_historyID);
         }
     }
 }

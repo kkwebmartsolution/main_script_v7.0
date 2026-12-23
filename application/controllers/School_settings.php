@@ -2,13 +2,7 @@
 defined('BASEPATH') or exit('No direct script access allowed');
 
 /**
- * @package : Ramom school management system
- * @version : 7.0
- * @developed by : RamomCoder
- * @support : ramomcoder@yahoo.com
- * @author url : http://codecanyon.net/user/RamomCoder
- * @filename : School_settings.php
- * @copyright : Reserved RamomCoder Team
+
  */
 
 class School_settings extends Admin_Controller
@@ -840,16 +834,28 @@ class School_settings extends Admin_Controller
             return;
         }
         $branch = (int) $this->school_model->getBranchID();
+        $super = is_superadmin_loggedin();
         $school = $this->db->select('id,name')->get_where('branch', ['id' => $branch])->row_array();
         $this->load->model('Whatsapp_hook_model', 'bot');
         $this->output->set_header('Cache-Control: no-store');
         if ($this->input->method() === 'post') {
             try {
-                if (!$school) throw new RuntimeException('Select a school first.');
                 $action = $this->input->post('action');
-                $message = in_array($action, ['register','status','disconnect'], true)
-                    ? $this->bot->manage($branch, $action)
-                    : $this->bot->apply($branch, $this->input->post(NULL, false));
+                $scope = $this->input->post('scope');
+                if ($scope === 'global') {
+                    if (!$super) throw new RuntimeException('Only superadmin can manage default API keys.');
+                    $message = in_array($action, ['register','status','disconnect'], true)
+                        ? $this->bot->manage(Whatsapp_ai_model::DEFAULT_BRANCH, $action)
+                        : $this->bot->apply(Whatsapp_ai_model::DEFAULT_BRANCH, $this->input->post(NULL, false), true);
+                } else {
+                    if (!$school) throw new RuntimeException('Select a school first.');
+                    if (in_array($action, ['register','status','disconnect'], true)) {
+                        if (!$super) throw new RuntimeException('Only superadmin can manage webhooks.');
+                        $message = $this->bot->manage($branch, $action);
+                    } else {
+                        $message = $this->bot->apply($branch, $this->input->post(NULL, false), $super);
+                    }
+                }
                 $result = ['ok' => true, 'message' => $message];
             } catch (RuntimeException $e) {
                 $result = ['ok' => false, 'message' => $e->getMessage()];
@@ -857,7 +863,10 @@ class School_settings extends Admin_Controller
             $this->output->set_content_type('application/json')->set_output(json_encode($result));
             return;
         }
-        if (!$school && !is_superadmin_loggedin()) show_404();
+        if (!$school && !$super) show_404();
+        $this->data['is_super'] = $super;
+        $this->data['global_ai'] = $super ? $this->bot->settings(Whatsapp_ai_model::DEFAULT_BRANCH) : [];
+        $this->data['global_hook'] = $super ? $this->bot->summary(Whatsapp_ai_model::DEFAULT_BRANCH) : [];
         $this->data['branches'] = !$school ? $this->db->select('id,name')->order_by('name')->get('branch')->result_array() : [];
         $this->data['branch_id'] = $branch;
         $this->data['school'] = $school;

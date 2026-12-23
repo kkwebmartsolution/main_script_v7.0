@@ -1274,7 +1274,11 @@ class Fees extends Admin_Controller
             $daterange = explode(' - ', $this->input->post('daterange'));
             $start = date("Y-m-d", strtotime($daterange[0]));
             $end = date("Y-m-d", strtotime($daterange[1]));
-            $this->data['invoicelist'] = $this->fees_model->getStuPaymentHistory($classID, "", $paymentVia, $start, $end, $branchID);
+            $byType = $this->input->post('report_view') === 'type';
+            $rows = $this->fees_model->getStuPaymentHistory($classID, "", $paymentVia === 'online' ? 'online' : 'all', $start, $end, $branchID);
+            $this->load->library('fee_collection_report');
+            $this->data['report'] = $this->fee_collection_report->build($rows, $paymentVia, $byType, $this->app_lib->getMonthslist());
+            $this->data['invoicelist'] = $this->data['report']['details'];
         }
         $this->data['branch_id'] = $branchID;
         $this->data['title'] = translate('fees_payment_history');

@@ -378,6 +378,7 @@
                     <section class="panel pg-fw">
                         <div class="panel-body">
                             <h5 class="chart-title mb-xs"><i class="fab fa-whatsapp text-success"></i> WhatsApp API Settings (Fee Payment Alerts)</h5>
+                                <p class="text-muted">Fee alerts use the WhatsApp AI wallet. Each unique number costs &#8377;0.25 per alert. Alerts pause when funds are insufficient.</p>
                             <div class="mt-lg">
                                 <div class="form-group mb-md">
                                     <label class="col-md-3 control-label"><?=translate('whatsapp_notifications');?></label>

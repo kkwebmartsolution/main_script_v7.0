@@ -861,7 +861,8 @@ $isLowBalance = $billing_enabled && (int)$balance < 25;
                     applyBtn.disabled = true;
                     const body = new FormData(form);
                     body.set('action', 'preview_coupon');
-                    fetch(form.action, { method: 'POST', body: body, credentials: 'same-origin' })
+                    const actionUrl = form.getAttribute('action') || window.location.href;
+                    fetch(actionUrl, { method: 'POST', body: body, credentials: 'same-origin' })
                         .then(function (r) { return r.json(); })
                         .then(function (res) {
                             if (res && res.ok && res.summary) {
@@ -1031,31 +1032,6 @@ document.getElementById('wa-search').addEventListener('input', function () {
 <?php } ?>
 
 <?php if ($school) { ?>
-<?php if ($billing_enabled && $pending) { ?>
-<section class="wa-card wa-card-pending">
-    <header class="wa-card-head">
-        <h4 class="wa-card-title"><i class="fas fa-clock" style="background:#fffbeb;color:#d97706"></i> Pending top-ups</h4>
-        <span class="wa-pill wa-pill-warning"><?=count($pending)?> pending</span>
-    </header>
-    <div class="wa-card-body">
-        <p class="text-muted" style="font-size:12.5px;margin-top:0">Closed checkout after paying? Verify your payment below.</p>
-        <div class="wa-pending-list">
-        <?php foreach ($pending as $entry) { ?>
-            <div class="wa-pending-item">
-                <div>
-                    <div class="wa-num" style="font-weight:700;color:#0f172a">&#8377;<?=number_format($entry['paise']/100,2)?>
-                        <span class="wa-pill wa-pill-muted" style="margin-left:6px"><?=substr($entry['reference'],0,2)==='pu'?'PayU':'Cashfree'?> &middot; <?=html_escape($entry['mode'])?></span>
-                    </div>
-                    <small class="text-muted"><?=html_escape($entry['created_at'])?></small>
-                </div>
-                <a class="wa-verify-btn" href="<?=html_escape(base_url($url.'&order='.rawurlencode($entry['reference'])))?>">Verify payment</a>
-            </div>
-        <?php } ?>
-        </div>
-    </div>
-</section>
-<?php } ?>
-
 <section class="wa-card">
     <header class="wa-card-head">
         <h4 class="wa-card-title"><i class="fas fa-receipt"></i> Recent transactions</h4>
