@@ -44,7 +44,7 @@ html.dark .wa-page .wa-note {background:#293d32;color:#d5e6dc;}
 @media(max-width:767px) {.wa-page .panel-body,.wa-page .panel-heading {padding:18px;}.wa-page .wa-actions .btn {flex:1;}.wa-page .wa-preview-card {margin-top:24px;}}
 </style>
 <section class="panel wa-page">
-    <header class="panel-heading"><h4 class="panel-title"><i class="fab fa-whatsapp"></i> WhatsApp Broadcast</h4><p class="wa-intro">Send personalised fee reminders using your school&#39;s Fee Payment Alerts account.</p></header>
+    <header class="panel-heading"><h4 class="panel-title"><i class="fab fa-whatsapp"></i> WhatsApp Broadcast</h4><p class="wa-intro">Send fee reminders and school announcements using your school&#39;s Fee Payment Alerts account.</p></header>
     <div class="panel-body">
         <div id="wa-error" class="alert alert-danger" role="alert" style="display:none"></div>
         <div class="form-group wa-branch">
@@ -64,8 +64,18 @@ html.dark .wa-page .wa-note {background:#293d32;color:#d5e6dc;}
                     <div class="wa-step">
                     <h5 class="wa-step-title"><span class="wa-number">1</span> Choose your message</h5>
                     <div class="form-group"><label for="wa-template">Approved template</label><select id="wa-template" name="template_id" class="form-control" required><option value="">Select template</option></select></div>
-                    <p class="text-muted">Student name, outstanding fees and school name come from your records. Choose the due date for this reminder.</p>
-                    <div id="wa-date-group" class="form-group" style="display:none"><label for="wa-date">Payment due date</label><input type="date" id="wa-date" name="due_date" class="form-control"><p class="help-block">Choose or type the date for this broadcast. Fee records are not changed.</p></div>
+                    <p class="text-muted wa-fees">Student name, outstanding fees and school name come from your records. Choose the due date for this reminder.</p>
+                    <div id="wa-announcement" style="display:none">
+                        <p class="wa-note">Marketing message &middot; &#8377;0.95 per accepted announcement. All selected students are included regardless of fee balance.</p>
+                        <div class="form-group"><label for="wa-notice">Notice</label>
+                            <input class="form-control" name="notice" id="wa-notice" placeholder="e.g. Parent-teacher meeting" disabled>
+                        </div>
+                        <div class="form-group"><label for="wa-details">Details</label>
+                            <textarea class="form-control" id="wa-details" name="details" rows="4" placeholder="Enter the time, venue and instructions for parents" disabled></textarea>
+                            <p class="help-block">The school name is filled automatically. Line breaks are converted to spaces.</p>
+                        </div>
+                    </div>
+                    <div id="wa-date-group" class="form-group" style="display:none"><label for="wa-date">Payment due date</label><input type="date" id="wa-date" name="due_date" class="form-control"></div>
                     </div>
                     <div class="wa-step">
                     <h5 class="wa-step-title"><span class="wa-number">2</span> Select recipients</h5>
@@ -81,7 +91,7 @@ html.dark .wa-page .wa-note {background:#293d32;color:#d5e6dc;}
                     <button type="button" class="btn btn-default" id="wa-preview">Preview message</button>
                     <button type="submit" class="btn wa-send-btn" id="wa-start"><i class="fab fa-whatsapp"></i> Send messages</button>
                     </div>
-                    <p class="text-muted" style="margin-top:14px">Fee reminders skip students with no pending fees. Pending amount includes fees and transport, after payments and discounts; fines are excluded.</p>
+                    <p class="text-muted wa-fees" style="margin-top:14px">Fee reminders skip students with no pending fees. Pending amount includes fees and transport, after payments and discounts; fines are excluded.</p>
                 </form>
             </div>
             <div class="col-md-5">
@@ -116,7 +126,9 @@ $(function () {
     var csrfHash = <?= json_encode($this->security->get_csrf_hash()) ?>;
     var wallet = null, configured = false;
     function updateWallet(w) {
+        var current = selectedTemplate();
         wallet = w;
+        if (w) w.price = current ? current.price : templates[0].price;
         $('#wa-wallet').prop('hidden', !w);
         if (!w) return;
         $('#wa-balance').text('INR ' + (w.balance / 100).toFixed(2));
@@ -132,6 +144,9 @@ $(function () {
         $('#wa-audience').text(studentsLoading ? 'Loading students...' : !$('#wa-class').val() ? 'Select a class to see available students.' : !total ? 'No active students found in this class.' : count + ' student' + (count === 1 ? '' : 's') + ' selected · Sending to ' + recipient + ' numbers.');
         if (running) return;
         var incomplete = studentsLoading || !count || !selectedTemplate() || !$('#wa-date').val();
+        if ($('#wa-template').val() === 'school_announcement') {
+            incomplete = incomplete || !$('#wa-notice').val().trim() || !$('#wa-details').val().trim();
+        }
         $('#wa-preview').prop('disabled', incomplete);
         $('#wa-start').prop('disabled', incomplete || !configured || !wallet || wallet.balance < wallet.price || !!(job && job.next < job.total));
         if (wallet && configured && count > Math.floor(wallet.balance / wallet.price)) {
@@ -141,10 +156,13 @@ $(function () {
     function resetPreview() {
         var t = selectedTemplate();
         var date = $('#wa-date').val();
-        $('#wa-body').text(t ? t.header + '\n\n' + t.body.replace('{{1}}', '[Student name]').replace('{{2}}', '[Pending fees]')
-            .replace('{{3}}', date ? date.split('-').reverse().join('-') : '[Due date]').replace('{{4}}', '[School name]') : '');
+        var marketing = t && t.id === 'school_announcement';
+        var fields = marketing ? [$('#wa-notice').val().trim().replace(/\s+/g, ' ') || '[Notice]',
+            $('#wa-details').val().trim().replace(/\s+/g, ' ') || '[Details]'] : ['[Student name]', '[Pending fees]'];
+        fields.push(date ? date.split('-').reverse().join('-') : '[Date]', '[School name]');
+        $('#wa-body').text(t ? t.header + '\n\n' + t.body.replace(/\{\{([1-4])\}\}/g, function(_, n) { return fields[n-1]; }) : '');
         $('#wa-empty-preview').toggle(!t);
-        $('#wa-preview-label').text(t ? 'Template only. Preview to see a student’s actual details.' : 'Student details will be filled automatically.');
+        $('#wa-preview-label').text(marketing ? 'Preview to check the school name before sending.' : 'Preview to see actual student details.');
     }
     function error(message) { $('#wa-error').text(message).toggle(!!message); }
     function request(action, data) {
@@ -160,8 +178,9 @@ $(function () {
     function load() {
         generation++;
         var version = generation;
+        $('#wa-template').prop('disabled', false);
         templates = []; job = null; configured = false; updateWallet(null);
-        error(''); $('#wa-config').hide(); $('#wa-results').empty(); $('#wa-date').val('');
+        error(''); $('#wa-config').hide(); $('#wa-results').empty(); $('#wa-date, #wa-notice, #wa-details').val('');
         options($('#wa-template'), [], 'Select template'); options($('#wa-class'), [], 'Select class');
         $('#wa-students').empty().trigger('change'); $('#wa-progress-box').hide();
         studentsLoading = false; $('#wa-template').trigger('change'); audience();
@@ -171,19 +190,26 @@ $(function () {
             templates = r.templates;
             configured = r.configured;
             updateWallet(r.wallet);
-            $('#wa-config').toggle(!configured).text(!templates[0].name || !templates[0].language
-                ? 'Preview only. Ask the administrator to configure the approved template name and language.'
-                : 'Enable WhatsApp and save the API key in Fee Payment Alerts to send.');
-            options($('#wa-template'), [{id:templates[0].id, name:templates[0].header}], 'Select template');
+            $('#wa-config').toggle(!configured).text('Enable WhatsApp and save the API key in Fee Payment Alerts to send.');
+            options($('#wa-template'), templates.map(function(t) {
+                return {id:t.id, name:t.header + ' - INR ' + (t.price / 100).toFixed(2)};
+            }), 'Select template');
             options($('#wa-class'), r.classes, 'Select class');
-            job = r.job; if (job) progress(job);
-            if (templates.length === 1) $('#wa-template').val(templates[0].id).trigger('change');
+            job = r.job;
+            $('#wa-template').val(job && job.next < job.total ? job.template_id : templates[0].id).trigger('change');
+            if (job) progress(job);
             audience();
         }).fail(failed);
     }
     function selectedTemplate() { return templates.filter(function(t) {return String(t.id) === $('#wa-template').val();})[0]; }
     $('#wa-template').on('change', function() {
-        var t = selectedTemplate(), needsDate = !!t;
+        var t = selectedTemplate(), needsDate = !!t, marketing = t && t.id === 'school_announcement';
+        $('#wa-announcement').toggle(!!marketing);
+        $('#wa-notice, #wa-details').prop('disabled', !marketing).prop('required', !!marketing);
+        $('.wa-page .wa-fees').toggle(!!t && !marketing);
+        $('label[for="wa-date"]').text(marketing ? 'Announcement date' : 'Payment due date');
+        $('#wa-date').val('');
+        updateWallet(wallet);
         $('#wa-date-group').toggle(!!needsDate); $('#wa-date').prop('required', !!needsDate);
         resetPreview(); audience();
     });
@@ -202,15 +228,17 @@ $(function () {
     });
     $('#wa-mode').on('change', function() { var selected = $(this).val() === 'selected'; $('#wa-students-group').toggle(selected); $('#wa-students').prop('required', selected); });
     $('#wa-mode, #wa-students, #wa-recipient, #wa-date').on('change', function() { resetPreview(); audience(); });
+    $('#wa-notice, #wa-details').on('input', function() {resetPreview(); audience();});
     $('#wa-preview').on('click', function() {
         error(''); if (!document.getElementById('wa-send').reportValidity()) return;
-        request('preview', $('#wa-send').serializeArray()).done(function(r) { $('#wa-body').text(r.body); $('#wa-preview-label').text(r.student + (r.pending > 0 ? ' - Preview only. No wallet charge.' : ' - No pending fees. This student will be skipped.')); }).fail(failed);
+        request('preview', $('#wa-send').serializeArray()).done(function(r) { $('#wa-body').text(r.body); $('#wa-preview-label').text(r.student + (r.pending === null || r.pending > 0 ? ' - Preview only. No wallet charge.' : ' - No pending fees. This student will be skipped.')); }).fail(failed);
     });
     function progress(r) {
         job = r; updateWallet(r.wallet); $('#wa-progress-box').show();
         var percent = r.total ? Math.round(r.next / r.total * 100) : 0;
         $('#wa-progress-bar').css('width', percent + '%').attr('aria-valuenow', percent);
         $('#wa-progress').text(r.next + ' / ' + r.total + ' processed · ' + r.accepted + ' accepted · ' + r.failed + ' failed/unconfirmed · ' + r.skipped + ' skipped');
+        $('#wa-template').prop('disabled', running || r.next < r.total);
         $('#wa-resume').toggle(!running && r.next < r.total);
         $('#wa-cancel').toggle(!running && r.next < r.total);
     }
@@ -219,7 +247,10 @@ $(function () {
         $('#wa-send :input, #wa-branch').prop('disabled', value);
         $('#wa-start').html(value ? '<i class="fas fa-spinner fa-spin"></i> Sending...' : '<i class="fab fa-whatsapp"></i> Send messages');
         $('#wa-resume, #wa-cancel').hide();
-        if (!value) audience();
+        if (!value) {
+            $('#wa-notice, #wa-details').prop('disabled', $('#wa-template').val() !== 'school_announcement');
+            audience();
+        }
     }
     function step() {
         if (!job || job.next >= job.total) { lock(false); if (job) progress(job); return; }
@@ -232,7 +263,7 @@ $(function () {
         e.preventDefault(); if (running) return; error('');
         if ($('#wa-start').prop('disabled')) return;
         var count = $('#wa-mode').val() === 'selected' ? ($('#wa-students').val() || []).length : $('#wa-students option').length;
-        if (!window.confirm('Send reminders for up to ' + count + ' students? Maximum charge with your current balance is INR ' +
+        if (!window.confirm('Send ' + selectedTemplate().header + ' for up to ' + count + ' students? Maximum charge with your current balance is INR ' +
             (Math.min(count, Math.floor(wallet.balance / wallet.price)) * wallet.price / 100).toFixed(2) + '.')) return;
         var data = $(this).serializeArray(); lock(true);
         request('start', data).done(function(r) { $('#wa-results').empty(); progress(r); step(); }).fail(function(xhr) {lock(false); failed(xhr); if (job) progress(job);});
@@ -241,7 +272,7 @@ $(function () {
     $('#wa-cancel').on('click', function() {
         if (!job || running) return;
         request('cancel', [{name:'token',value:job.token}]).done(function() {
-            job = null; audience(); $('#wa-resume, #wa-cancel').hide(); $('#wa-progress').append(' — Remaining messages cancelled.');
+            job = null; $('#wa-template').prop('disabled', false); audience(); $('#wa-resume, #wa-cancel').hide(); $('#wa-progress').append(' — Remaining messages cancelled.');
         }).fail(failed);
     });
     $('#wa-branch').on('change', load);

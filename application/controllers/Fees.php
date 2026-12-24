@@ -1721,12 +1721,13 @@ class Fees extends Admin_Controller
                 $copyType = $this->input->get('receipt_copy');
             }
             $copyType = strtolower(trim((string)$copyType));
+            $this->data['receiptLayout'] = in_array($copyType, array('student_a5', 'student_right'), true) ? $copyType : '';
             if (in_array($copyType, array('student', 'student_only', 'student_copy', 'student copy'))) {
                 $copyType = 'student';
             } elseif (in_array($copyType, array('office', 'office_only', 'office_copy', 'office copy'))) {
                 $copyType = 'office';
             } else {
-                $copyType = 'both';
+                $copyType = $copyType === 'both' ? 'both' : 'student';
             }
             $this->data['studentID'] = $studentID;
             $this->data['record'] = $record;
@@ -1872,7 +1873,7 @@ class Fees extends Admin_Controller
                 $copy_type = $this->input->post('copy_type');
             }
             if (empty($copy_type)) {
-                $copy_type = 'both';
+                $copy_type = 'student';
             }
             $array = array(
                 'status' => 'success',

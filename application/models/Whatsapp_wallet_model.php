@@ -5,6 +5,7 @@ require_once APPPATH.'models/Whatsapp_ai_model.php';
 class Whatsapp_wallet_model extends Whatsapp_ai_model
 {
     const PRICE = 25;
+    const ANNOUNCEMENT_PRICE = 95;
     // PayU fee (2% + 18% GST on 2%) = 2.36%; bank settlement deduction = 6%.
     const PAYU_FEE_RATE = 0.0236;
     const SETTLEMENT_FEE_RATE = 0.06;
@@ -144,16 +145,17 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
         }
     }
 
-    public function reserve($branch,$ref)
+    public function reserve($branch,$ref,$price = self::PRICE)
     {
         $this->requireBilling();
-        return $this->atomic(function () use ($branch,$ref) {
+        if (!in_array($price, [self::PRICE, self::ANNOUNCEMENT_PRICE], true)) throw new InvalidArgumentException('Invalid message price');
+        return $this->atomic(function () use ($branch,$ref,$price) {
             $this->db->query('UPDATE wa_ai_wallet SET paise=paise-? WHERE branch_id=? AND paise>=?',
-                [self::PRICE,$branch,self::PRICE]);
+                [$price,$branch,$price]);
             if ($this->db->affected_rows() !== 1) return false;
             // Duplicate replay must roll back the debit, not raise a DB debug error.
             if (!$this->db->query('INSERT IGNORE INTO wa_ai_transactions (branch_id,reference,paise,state) VALUES (?,?,?,?)',
-                [$branch,$ref,-self::PRICE,'reserved'])) return false;
+                [$branch,$ref,-$price,'reserved'])) return false;
             return $this->db->affected_rows() === 1;
         });
     }
@@ -164,6 +166,11 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
             $this->db->update('wa_ai_transactions',['state'=>$to],
                 ['branch_id'=>$branch,'reference'=>$ref,'state'=>$from]);
             if ($this->db->affected_rows() !== 1) return false;
+            if ($to === 'refunded') {
+                // Reverse the actual reservation, including after a tariff change.
+                $credit = -(int) $this->db->get_where('wa_ai_transactions', ['branch_id'=>$branch,'reference'=>$ref])->row('paise');
+                if ($credit <= 0) return false;
+            }
             if (!$credit) return true;
             return $this->db->query('INSERT INTO wa_ai_wallet(branch_id,paise) VALUES (?,?)
                 ON DUPLICATE KEY UPDATE paise=paise+VALUES(paise)',[$branch,$credit]);
@@ -173,7 +180,7 @@ class Whatsapp_wallet_model extends Whatsapp_ai_model
     public function finishSend($branch,$ref,$accepted)
     {
         $this->requireBilling();
-        return $this->settle($branch,$ref,'reserved',$accepted?'sent':'refunded',$accepted?0:self::PRICE);
+        return $this->settle($branch,$ref,'reserved',$accepted?'sent':'refunded',0);
     }
 
     public function gatewayMode()

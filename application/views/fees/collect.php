@@ -132,7 +132,7 @@ if ($extINTL == true) {
 							<i class="fas fa-save fa-fw"></i> Save/Paid
 						</button>
 						<div class="btn-group mb-sm hidden-print mr-xs">
-							<button type="button" class="btn btn-default btn-sm payReceiptPrintInv" data-copy-type="both" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
+							<button type="button" class="btn btn-default btn-sm payReceiptPrintInv" data-copy-type="student" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 								<i class="fas fa-print"></i> Selected Pay Receipt
 							</button>
 							<button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
@@ -141,6 +141,8 @@ if ($extINTL == true) {
 							<ul class="dropdown-menu">
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="both"><i class="fas fa-columns"></i> Both Copies (Student & Office)</a></li>
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="student"><i class="fas fa-user-graduate"></i> Student Copy Only</a></li>
+								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="student_a5"><i class="fas fa-user-graduate"></i> Student (A5 Cut Paper)</a></li>
+								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="student_right"><i class="fas fa-user-graduate"></i> Student (A4 Right Half)</a></li>
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="office"><i class="fas fa-building"></i> Office Copy Only</a></li>
 							</ul>
 						</div>
@@ -158,7 +160,7 @@ if ($extINTL == true) {
 										</th>
 										<th id="cell-count" class="text-weight-semibold hidden-print">#</th>
 										<th id="cell-item" class="text-weight-semibold"><?=translate("fees_type")?></th>
-										<th id="cell-id" class="text-weight-semibold"><?=translate("due_date")?></th>
+										<th id="cell-id" class="text-weight-semibold"><?=translate("payment_date")?></th>
 										<th id="cell-price" class="text-weight-semibold"><?=translate("status")?></th>
 										<th id="cell-price" class="text-weight-semibold"><?=translate("amount")?></th>
 										<th id="cell-price" class="text-weight-semibold"><?=translate("discount")?></th>
@@ -219,7 +221,7 @@ if ($extINTL == true) {
 										</td>
 										<td class="hidden-print"><?php echo $count++;?></td>
 										<td class="text-dark"><?=$row['name']?></td>
-										<td><?=_d($row['due_date'])?></td>
+										<td><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
 										<td><?php 
 											$status = 0;
 											$labelmode = '';
@@ -281,7 +283,7 @@ if ($extINTL == true) {
 											</td>
 											<td class="hidden-print"><?php echo $count++;?></td>
 											<td class="text-dark"><?php echo $month ?></td>
-											<td><?=_d($value->due_date)?></td>
+											<td><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
 											<td><?php 
 												$status = 0;
 												$labelmode = '';
@@ -349,7 +351,7 @@ if ($extINTL == true) {
 					</div>
 					<div class="text-right mr-lg hidden-print">
 						<div class="btn-group mr-xs hidden-print">
-							<button type="button" class="btn btn-default payReceiptPrintInv" data-copy-type="both" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
+							<button type="button" class="btn btn-default payReceiptPrintInv" data-copy-type="student" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 								<i class="fas fa-print"></i> Selected Pay Receipt
 							</button>
 							<button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
@@ -358,6 +360,8 @@ if ($extINTL == true) {
 							<ul class="dropdown-menu text-left">
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="both"><i class="fas fa-columns"></i> Both Copies (Student & Office)</a></li>
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="student"><i class="fas fa-user-graduate"></i> Student Copy Only</a></li>
+								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="student_a5"><i class="fas fa-user-graduate"></i> Student (A5 Cut Paper)</a></li>
+								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="student_right"><i class="fas fa-user-graduate"></i> Student (A4 Right Half)</a></li>
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="inv" data-copy-type="office"><i class="fas fa-building"></i> Office Copy Only</a></li>
 							</ul>
 						</div>
@@ -568,7 +572,7 @@ if (moduleIsEnabled('transport')) {
 					</div>
 					<div class="text-right mr-lg hidden-print">
 						<div class="btn-group mr-xs hidden-print">
-							<button id="payReceiptPrint" class="btn btn-default" data-copy-type="both" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
+							<button id="payReceiptPrint" class="btn btn-default" data-copy-type="student" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 								<i class="fas fa-print"></i> Selected Pay Receipt
 							</button>
 							<button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
@@ -577,6 +581,8 @@ if (moduleIsEnabled('transport')) {
 							<ul class="dropdown-menu text-left">
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="history" data-copy-type="both"><i class="fas fa-columns"></i> Both Copies (Student & Office)</a></li>
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="history" data-copy-type="student"><i class="fas fa-user-graduate"></i> Student Copy Only</a></li>
+								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="history" data-copy-type="student_a5"><i class="fas fa-user-graduate"></i> Student (A5 Cut Paper)</a></li>
+								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="history" data-copy-type="student_right"><i class="fas fa-user-graduate"></i> Student (A4 Right Half)</a></li>
 								<li><a href="javascript:void(0);" class="btnReceiptPrintOption" data-target="history" data-copy-type="office"><i class="fas fa-building"></i> Office Copy Only</a></li>
 							</ul>
 						</div>
@@ -888,13 +894,19 @@ if (moduleIsEnabled('transport')) {
 				<div class="col-md-6 text-left" style="padding-top: 5px;">
 					<span style="font-size: 12px; font-weight: bold; color: #475569; margin-right: 8px;"><i class="fas fa-copy"></i> Receipt:</span>
 					<label class="radio-inline" style="font-size: 12px; font-weight: 600; cursor: pointer;">
-						<input type="radio" name="modal_receipt_copy" value="both" checked> Both Copies
+						<input type="radio" name="modal_receipt_copy" value="both"> Both Copies
 					</label>
 					<label class="radio-inline" style="font-size: 12px; font-weight: 600; cursor: pointer;">
-						<input type="radio" name="modal_receipt_copy" value="student"> Student Only
+						<input type="radio" name="modal_receipt_copy" value="student" checked> Student Only
 					</label>
 					<label class="radio-inline" style="font-size: 12px; font-weight: 600; cursor: pointer;">
 						<input type="radio" name="modal_receipt_copy" value="office"> Office Only
+					</label>
+					<label class="radio-inline" style="font-size: 12px; font-weight: 600; cursor: pointer;">
+						<input type="radio" name="modal_receipt_copy" value="student_a5"> Student (A5 Cut Paper)
+					</label>
+					<label class="radio-inline" style="font-size: 12px; font-weight: 600; cursor: pointer;">
+						<input type="radio" name="modal_receipt_copy" value="student_right"> Student (A4 Right Half)
 					</label>
 				</div>
 				<div class="col-md-6 text-right">
@@ -1260,7 +1272,7 @@ if (moduleIsEnabled('transport')) {
 			data: {
 				'student_id' : studentID,
 				'data': JSON.stringify(arrayData),
-				'copy_type': copyType || 'both'
+				'copy_type': copyType || 'student'
 			},
 			dataType: "html",
 			cache: false,
@@ -1274,19 +1286,19 @@ if (moduleIsEnabled('transport')) {
 	}
 
 	$('#payReceiptPrint').on('click', function(e) {
-		var copyType = $(this).attr('data-copy-type') || $(this).data('copy-type') || $(this).data('copyType') || 'both';
+		var copyType = $(this).attr('data-copy-type') || $(this).data('copy-type') || $(this).data('copyType') || 'student';
 		executePayReceiptPrint('history', copyType, $(this));
 	});
 
 	$('.payReceiptPrintInv').on('click', function(e) {
-		var copyType = $(this).attr('data-copy-type') || $(this).data('copy-type') || $(this).data('copyType') || 'both';
+		var copyType = $(this).attr('data-copy-type') || $(this).data('copy-type') || $(this).data('copyType') || 'student';
 		executePayReceiptPrint('inv', copyType, $(this));
 	});
 
 	$(document).on('click', '.btnReceiptPrintOption', function(e) {
 		e.preventDefault();
 		var target = $(this).attr('data-target') || $(this).data('target');
-		var copyType = $(this).attr('data-copy-type') || $(this).data('copy-type') || $(this).data('copyType') || 'both';
+		var copyType = $(this).attr('data-copy-type') || $(this).data('copy-type') || $(this).data('copyType') || 'student';
 		var $btn = target === 'history' ? $('#payReceiptPrint') : $(this).closest('.btn-group').find('.payReceiptPrintInv');
 		if ($btn && $btn.length) {
 			$btn.attr('data-copy-type', copyType);

@@ -7,11 +7,26 @@ class Whatsapp_broadcast_model extends CI_Model
     {
         return [
             'id' => 'pending_fees',
+            'price' => Whatsapp_wallet_model::PRICE,
             'header' => 'Fee Payment Reminder',
             'name' => 'fees_reminder',
             'language' => getenv('WA_FEE_REMINDER_LANGUAGE') ?: 'en_US',
             'body' => "Dear {{1}},\n\nThis is a gentle reminder that the fee payment for your ward is still pending.\n\n💰 Pending Amount: ₹{{2}}\n📅 Payment Due Date: {{3}}\n\nWe kindly request you to clear the outstanding fees at the earliest.\n\nThank you for your cooperation.\n\nRegards,\n{{4}},\n\n@kkwebmart",
         ];
+    }
+
+    public function templates()
+    {
+        $reminder = $this->reminder();
+        $announcement = [
+            'id' => 'school_announcement',
+            'name' => 'school_announcement',
+            'price' => Whatsapp_wallet_model::ANNOUNCEMENT_PRICE,
+            'language' => getenv('WA_ANNOUNCEMENT_LANGUAGE') ?: 'en_US',
+            'header' => 'IMPORTANT SCHOOL ANNOUNCEMENT',
+            'body' => "Dear Parents,\n\nThis is to inform you that the school has an important update:\n\n📌 Notice: {{1}}\n\n📝 Details: {{2}}\n\n📅 Date: {{3}}\n\nWe request all parents and students to kindly take note of this announcement and follow the necessary instructions.\n\nThank you for your cooperation.\n\nRegards,\n🏫 {{4}},\n\n@kkwebmart",
+        ];
+        return [$reminder['id'] => $reminder, $announcement['id'] => $announcement];
     }
 
     public function students($branch, $class, $ids = array())
@@ -61,16 +76,21 @@ class Whatsapp_broadcast_model extends CI_Model
         return $result;
     }
 
-    public function values($student, $branch, $date)
+    public function values($student, $branch, $date, $announcement = null)
     {
-        $amount = $this->pending($student['id']);
         $school = trim((string) ($branch['school_name'] ?? ''));
+        if ($school === '') $school = trim($branch['name']);
+        $formattedDate = date('d-m-Y', strtotime($date));
+        if ($announcement !== null) {
+            return ['parameters' => [$announcement['notice'], $announcement['details'], $formattedDate, $school], 'pending' => null];
+        }
+        $amount = $this->pending($student['id']);
         return [
             'parameters' => [
                 trim($student['student_name']),
                 number_format($amount, 2, '.', ''),
-                date('d-m-Y', strtotime($date)),
-                $school !== '' ? $school : trim($branch['name']),
+                $formattedDate,
+                $school,
             ],
             'pending' => $amount,
         ];

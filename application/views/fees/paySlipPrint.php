@@ -3,6 +3,25 @@
 	size: A4 landscape;
 	margin: 4mm 6mm;
 }
+@page cutSheet {
+	size: A5 portrait;
+	margin: 4mm 6mm;
+}
+body:has(.student_a5) {
+	page: cutSheet;
+}
+.student_a5 #slot_student_copy {
+	width: 100% !important;
+	min-width: 100% !important;
+	max-width: 100% !important;
+	flex: 0 0 100% !important;
+}
+.student_a5 #slot_empty {
+	display: none !important;
+}
+.student_right #slot_student_copy {
+	order: 1;
+}
 @media print {
 	html, body {
 		width: 100% !important;
@@ -168,15 +187,15 @@ $currency_symbol = $global_config['currency_symbol'];
 $basic           = $this->fees_model->getInvoiceBasic($studentID);
 
 if (!isset($copyType) || empty($copyType)) {
-	$copyType = 'both';
+	$copyType = 'student';
 }
 $copyType = strtolower(trim((string)$copyType));
 if (in_array($copyType, array('student', 'student_only', 'student_copy', 'student copy'))) {
 	$copyType = 'student';
 } elseif (in_array($copyType, array('office', 'office_only', 'office_copy', 'office copy'))) {
 	$copyType = 'office';
-} else {
-	$copyType = 'both';
+} elseif ($copyType !== 'both') {
+	$copyType = 'student';
 }
 
 $count          = 1;
@@ -337,9 +356,11 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 			<button type="button" id="btnCopyBoth" class="btn btn-default <?=($copyType == 'both' ? 'active btn-primary' : '')?>" onclick="toggleReceiptCopy('both')">
 				<i class="fas fa-columns"></i> Both Copies (Student & Office)
 			</button>
-			<button type="button" id="btnCopyStudent" class="btn btn-default <?=($copyType == 'student' ? 'active btn-primary' : '')?>" onclick="toggleReceiptCopy('student')">
+			<button type="button" id="btnCopyStudent" class="btn btn-default <?=($copyType == 'student' && empty($receiptLayout) ? 'active btn-primary' : '')?>" onclick="toggleReceiptCopy('student')">
 				<i class="fas fa-user-graduate"></i> Student Copy Only
 			</button>
+			<button type="button" id="btnCopystudent_a5" class="btn btn-default <?= (($receiptLayout ?? '') === 'student_a5' ? 'active btn-primary' : '') ?>" onclick="toggleReceiptCopy('student_a5')">Student (A5 Cut Paper)</button>
+			<button type="button" id="btnCopystudent_right" class="btn btn-default <?= (($receiptLayout ?? '') === 'student_right' ? 'active btn-primary' : '') ?>" onclick="toggleReceiptCopy('student_right')">Student (A4 Right Half)</button>
 			<button type="button" id="btnCopyOffice" class="btn btn-default <?=($copyType == 'office' ? 'active btn-primary' : '')?>" onclick="toggleReceiptCopy('office')">
 				<i class="fas fa-building"></i> Office Copy Only
 			</button>
@@ -352,7 +373,7 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 	</div>
 </div>
 
-<div class="receipt-page-container row <?= ($copyType == 'both' ? 'receipt-has-two' : '') ?>" id="receiptContainer">
+<div class="receipt-page-container row <?= ($copyType == 'both' ? 'receipt-has-two' : html_escape($receiptLayout ?? '')) ?>" id="receiptContainer">
 	<!-- Left Slot: Student Copy -->
 	<div class="col-xs-6 receipt-slot <?= ($copyType == 'office' ? 'slot-hidden' : '') ?>" id="slot_student_copy" style="<?= ($copyType == 'office' ? 'display: none !important;' : '') ?>">
 		<?php $renderCopy('Student Copy'); ?>
@@ -434,6 +455,10 @@ function toggleReceiptCopy(type) {
 
 	if (!slotStudent || !slotOffice) return;
 
+	var layout = type === 'student_a5' || type === 'student_right' ? type : '';
+	['student_a5', 'student_right'].forEach(function(key) {
+		document.getElementById('btnCopy' + key).className = 'btn btn-default' + (layout === key ? ' active btn-primary' : '');
+	});
 	if (btnBoth) btnBoth.className = 'btn btn-default';
 	if (btnStudent) btnStudent.className = 'btn btn-default';
 	if (btnOffice) btnOffice.className = 'btn btn-default';
@@ -449,8 +474,8 @@ function toggleReceiptCopy(type) {
 			slotEmpty.classList.add('slot-hidden');
 		}
 		container.className = 'receipt-page-container row receipt-has-two';
-	} else if (type === 'student') {
-		if (btnStudent) btnStudent.className = 'btn btn-default active btn-primary';
+	} else if (type === 'student' || layout) {
+		if (btnStudent && !layout) btnStudent.className = 'btn btn-default active btn-primary';
 		slotStudent.style.setProperty('display', 'block', 'important');
 		slotStudent.classList.remove('slot-hidden');
 		slotOffice.style.setProperty('display', 'none', 'important');
@@ -459,7 +484,7 @@ function toggleReceiptCopy(type) {
 			slotEmpty.style.setProperty('display', 'block', 'important');
 			slotEmpty.classList.remove('slot-hidden');
 		}
-		container.className = 'receipt-page-container row';
+		container.className = 'receipt-page-container row ' + layout;
 	} else if (type === 'office') {
 		if (btnOffice) btnOffice.className = 'btn btn-default active btn-primary';
 		slotStudent.style.setProperty('display', 'none', 'important');

@@ -6,15 +6,18 @@ define('BASEPATH', __DIR__);
 putenv('WA_FEE_REMINDER_LANGUAGE');
 class Whatsapp_wallet_model {
     const PRICE = 25;
+    const ANNOUNCEMENT_PRICE = 95;
+    private $charges = [];
     public $funds = 0;
     public function balance($id) {return $this->funds;}
-    public function reserve($id, $ref) {
-        if ($this->funds < self::PRICE) return false;
-        $this->funds -= self::PRICE;
+    public function reserve($id, $ref, $price = self::PRICE) {
+        if ($this->funds < $price) return false;
+        $this->funds -= $price;
+        $this->charges[$ref] = $price;
         return true;
     }
     public function finishSend($id, $ref, $ok) {
-        if (!$ok) $this->funds += self::PRICE;
+        if (!$ok) $this->funds += $this->charges[$ref];
         return true;
     }
 }
@@ -145,4 +148,28 @@ check(count($components) === 1 && $components[0]['type'] === 'body', 'Static hea
 check(array_column($components[0]['parameters'], 'text') === $values['parameters'], 'Student-specific body');
 $controller->input->post['token'] = 'wrong';
 rejects(function() use ($controller) {invokePrivate($controller, 'step', array(array('id'=>3)));}, 'Wrong campaign token');
-echo "PASS: reminder mapping, balance, dates, tenant scoping, phone validation and mocked provider payload/acceptance. No messages sent.\n";
+$controller->db->rows = [$branch];
+$controller->input->post = [
+    'action'=>'preview', 'template_id'=>'school_announcement', 'student_mode'=>'all', 'class_id'=>8,
+    'recipient'=>'student', 'due_date'=>'2027-01-12', 'price'=>1, 'notice'=>'Meeting', 'details'=>' '
+];
+$controller->action();
+check(isset($controller->output->body['error']), 'Blank details blocked');
+$controller->input->post['details'] = "Hall A\n10 am";
+$model->fees_model = null; // Announcements must never query fee balances.
+$controller->action();
+check(strpos($controller->output->body['body'], 'IMPORTANT SCHOOL ANNOUNCEMENT') === 0 &&
+    strpos($controller->output->body['body'], '@kkwebmart') !== false, 'Announcement preview');
+$controller->input->post['action'] = 'start';
+$controller->waWallet->funds = 94;
+$controller->action();
+check(isset($controller->output->body['error']), 'Server ignores client price and blocks 94 paise');
+$controller->waWallet->funds = 95;
+$controller->action();
+$controller->input->post = ['action'=>'step','token'=>$controller->output->body['token'],'next'=>0];
+$controller->action();
+check($controller->waWallet->funds === 0 && $controller->output->body['accepted'] === 1, 'Announcement costs 95 paise');
+$sent = json_decode($GLOBALS['curl_options'][CURLOPT_POSTFIELDS], true)['template'];
+check($sent['name'] === 'school_announcement' && array_column($sent['components'][0]['parameters'],'text') ===
+    ['Meeting','Hall A 10 am','12-01-2027','School A'], 'Announcement parameters');
+echo "PASS: school announcements, reminder mapping, balance, dates, tenant scoping, phone validation and mocked provider payload/acceptance. No messages sent.\n";

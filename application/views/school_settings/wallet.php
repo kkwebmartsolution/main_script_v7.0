@@ -568,10 +568,10 @@ $isLowBalance = $billing_enabled && (int)$balance < 25;
             <?php if ($school) { ?>
                 <a class="wa-hero-back" href="<?=base_url('school_settings/wallet')?>"><i class="fas fa-arrow-left"></i> All schools</a>
                 <h2 class="wa-hero-title"><?=html_escape($school['name'])?></h2>
-                <p class="wa-hero-sub">WhatsApp AI Wallet &middot; &#8377;0.25 per message</p>
+                <p class="wa-hero-sub">WhatsApp AI Wallet &middot; &#8377;0.25 per fee alert or AI reply &middot; &#8377;0.95 per announcement</p>
             <?php } else { ?>
                 <h2 class="wa-hero-title">School wallets</h2>
-                <p class="wa-hero-sub">WhatsApp AI &middot; &#8377;0.25 per message</p>
+                <p class="wa-hero-sub">WhatsApp AI &middot; &#8377;0.25 per fee alert or AI reply &middot; &#8377;0.95 per announcement</p>
             <?php } ?>
         </div>
     </div>
@@ -596,7 +596,7 @@ $isLowBalance = $billing_enabled && (int)$balance < 25;
         <div class="wa-hero-icon"><i class="fas fa-wallet"></i></div>
         <div>
             <h2 class="wa-hero-title"><?=html_escape($school['name'])?></h2>
-            <p class="wa-hero-sub">WhatsApp AI Wallet &middot; &#8377;0.25 per message</p>
+            <p class="wa-hero-sub">WhatsApp AI Wallet &middot; &#8377;0.25 per fee alert or AI reply &middot; &#8377;0.95 per announcement</p>
         </div>
     </div>
     <div class="wa-hero-stats">
@@ -649,7 +649,7 @@ $isLowBalance = $billing_enabled && (int)$balance < 25;
             <?php } ?>
         </div>
         <h2 class="wa-balance-amount wa-num">&#8377;<?=number_format($balance/100,2)?></h2>
-        <p class="wa-balance-meta"><?=number_format($msgCount)?> messages at &#8377;0.25 each. Meta and AI charges are separate.</p>
+        <p class="wa-balance-meta"><?=number_format($msgCount)?> fee alerts at &#8377;0.25 each or <?=number_format(intdiv((int)$balance, 95))?> announcements at &#8377;0.95 each. Meta and AI charges are separate.</p>
         <?php if ($isLowBalance) { ?>
             <div class="wa-balance-note"><i class="fas fa-info-circle"></i> Top up to resume WhatsApp AI replies.</div>
         <?php } ?>

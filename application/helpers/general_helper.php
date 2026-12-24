@@ -383,6 +383,11 @@ function _d($date)
     return date($formats, strtotime($date));
 }
 
+function format_fee_payment_dates($dates)
+{
+    return empty($dates) ? '-' : implode(', ', array_map('_d', explode(',', $dates)));
+}
+
 // delete url
 function btn_delete($uri)
 {

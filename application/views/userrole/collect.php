@@ -176,7 +176,7 @@ if (!empty($allocations) || !empty($transport_fees)) {
 										<tr class="text-dark">
 											<th id="cell-id" class="text-weight-semibold">#</th>
 											<th id="cell-item" class="text-weight-semibold"><?=translate("fees_type")?></th>
-											<th id="cell-id" class="text-weight-semibold"><?=translate("due_date")?></th>
+											<th id="cell-id" class="text-weight-semibold"><?=translate("payment_date")?></th>
 											<th id="cell-price" class="text-weight-semibold"><?=translate("status")?></th>
 											<th id="cell-price" class="text-weight-semibold"><?=translate("amount")?></th>
 											<th id="cell-price" class="text-weight-semibold"><?=translate("discount")?></th>
@@ -220,7 +220,7 @@ if (!empty($allocations) || !empty($transport_fees)) {
 										<tr>
 							<td data-label="#"><?php echo $count++;?></td>
 							<td data-label="<?=translate('fees_type')?>" class="text-dark"><?=$row['name']?></td>
-							<td data-label="<?=translate('due_date')?>"><?=_d($row['due_date'])?></td>
+							<td data-label="<?=translate('payment_date')?>"><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
 							<td data-label="<?=translate('status')?>"><?php
 												$status = 0;
 												$labelmode = '';
@@ -269,7 +269,7 @@ if (!empty($allocations) || !empty($transport_fees)) {
 										<tr>
 							<td data-label="#"><?php echo $count++;?></td>
 							<td data-label="<?=translate('fees_type')?>" class="text-dark"><?php echo $month ?></td>
-							<td data-label="<?=translate('due_date')?>"><?=_d($value->due_date)?></td>
+							<td data-label="<?=translate('payment_date')?>"><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
 							<td data-label="<?=translate('status')?>"><?php
 												$status = 0;
 												$labelmode = '';
