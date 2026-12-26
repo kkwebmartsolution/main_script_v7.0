@@ -1721,7 +1721,7 @@ class Fees extends Admin_Controller
                 $copyType = $this->input->get('receipt_copy');
             }
             $copyType = strtolower(trim((string)$copyType));
-            $this->data['receiptLayout'] = in_array($copyType, array('student_a5', 'student_right'), true) ? $copyType : '';
+            $this->data['receiptLayout'] = in_array($copyType, array('student_a5', 'student_right', 'student_third', 'student_198', 'student_99'), true) ? $copyType : '';
             if (in_array($copyType, array('student', 'student_only', 'student_copy', 'student copy'))) {
                 $copyType = 'student';
             } elseif (in_array($copyType, array('office', 'office_only', 'office_copy', 'office copy'))) {

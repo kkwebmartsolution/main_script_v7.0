@@ -1,10 +1,78 @@
 <?php
+$renderThirdPaper = function ($payment = false) {
+?>
+<span class="third-paper hidden-print mr-xs">
+	<label><input type="checkbox" class="third-enabled"> Student Only (1/3 A4)</label>
+	<select class="third-size" aria-label="Paper loaded in printer" <?= $payment ? 'name="modal_receipt_copy"' : '' ?> disabled style="display:none">
+		<option value="student_third">Full A4 (297 x 210 mm)</option>
+		<option value="student_198">Cut paper (198 x 210 mm)</option>
+		<option value="student_99">Cut paper (99 x 210 mm)</option>
+	</select>
+</span>
+<?php
+};
 $currency_symbol = $global_config['currency_symbol'];
 $extINTL = extension_loaded('intl') && class_exists('NumberFormatter');
 if ($extINTL == true) {
 	$spellout = new NumberFormatter("en", NumberFormatter::SPELLOUT);
 }
 ?>
+<style>
+#collectFees {
+	position: relative;
+}
+#collectFees::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border: 2px solid rgba(16, 185, 129, .4);
+	border-radius: inherit;
+	pointer-events: none;
+}
+@property --fee-border-angle {
+	syntax: "<angle>";
+	inherits: false;
+	initial-value: 0deg;
+}
+@supports (mask-composite: exclude) {
+	#collectFees:not(:disabled)::after {
+		border: 0;
+		padding: 2px;
+		background: conic-gradient(from var(--fee-border-angle, 0deg),
+			#0d948838 0deg 270deg, #14b8a6 302deg, #06b6d4 322deg,
+			#2563eb 340deg, #7c3aed 355deg, #0d948838 360deg);
+		mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+		mask-composite: exclude;
+		animation: fee-border-orbit 3s linear infinite;
+	}
+}
+@keyframes fee-border-orbit {
+	to { --fee-border-angle: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+	#collectFees:not(:disabled)::after { animation: none; }
+}
+#modal .fee-dialog-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+#modal .fee-close {
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: inherit;
+	font: 26px/32px Arial, sans-serif;
+}
+#modal .fee-close:hover,
+#modal .fee-close:focus {
+	background: #fee2e2;
+	color: #b91c1c;
+}
+</style>
 <section class="panel">
 	<div class="tabs-custom">
 		<ul class="nav nav-tabs">
@@ -48,7 +116,7 @@ if ($extINTL == true) {
 		<div class="form-group">
 			<label for="receipt_signature">Upload / Replace Signature</label>
 			<input type="file" name="receipt_signature" id="receipt_signature" accept="image/png,image/jpeg" required>
-			<p class="help-block">PNG or JPG, maximum 2 MB and 2000 × 2000 pixels. This signature will appear on all fee receipts for this branch. A transparent PNG is recommended.</p>
+			<p class="help-block">PNG or JPG, maximum 2 MB and 2000 Ãƒâ€” 2000 pixels. This signature will appear on all fee receipts for this branch. A transparent PNG is recommended.</p>
 		</div>
 		<button type="submit" class="btn btn-primary">Save Signature</button>
 		<?php echo form_close(); ?>
@@ -126,11 +194,12 @@ if ($extINTL == true) {
 						</div>
 					<?php if (get_permission('collect_fees', 'is_add')) { ?>
 						<button type="button" class="btn btn-default btn-sm mb-sm hidden-print mr-xs" id="collectFees" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
-							<i class="fas fa-coins fa-fw"></i> Selected Fees Collect
+							<i class="fas fa-coins fa-fw" aria-hidden="true"></i> Selected Fees Collect
 						</button>
 						<button type="button" class="btn btn-default btn-sm mb-sm hidden-print mr-xs" id="collectFeesSave" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 							<i class="fas fa-save fa-fw"></i> Save/Paid
 						</button>
+						<?php $renderThirdPaper(); ?>
 						<div class="btn-group mb-sm hidden-print mr-xs">
 							<button type="button" class="btn btn-default btn-sm payReceiptPrintInv" data-copy-type="student" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 								<i class="fas fa-print"></i> Selected Pay Receipt
@@ -350,6 +419,7 @@ if ($extINTL == true) {
 						<div class="invoice-summary text-right mt-lg visible-print-block" id="invDetailsPrint"></div>
 					</div>
 					<div class="text-right mr-lg hidden-print">
+						<?php $renderThirdPaper(); ?>
 						<div class="btn-group mr-xs hidden-print">
 							<button type="button" class="btn btn-default payReceiptPrintInv" data-copy-type="student" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 								<i class="fas fa-print"></i> Selected Pay Receipt
@@ -571,6 +641,7 @@ if (moduleIsEnabled('transport')) {
 						<div class="invoice-summary text-right mt-lg visible-print-block" id="invPaymentHistory"></div>
 					</div>
 					<div class="text-right mr-lg hidden-print">
+						<?php $renderThirdPaper(); ?>
 						<div class="btn-group mr-xs hidden-print">
 							<button id="payReceiptPrint" class="btn btn-default" data-copy-type="student" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing">
 								<i class="fas fa-print"></i> Selected Pay Receipt
@@ -865,12 +936,11 @@ if (moduleIsEnabled('transport')) {
 
 <div class="zoom-anim-dialog modal-block mfp-hide modal-block-full" id="modal">
 	<section class="panel">
-		<header class="panel-heading">
-			<h4 class="panel-title"><i class="fas fa-coins fa-fw"></i> <?=translate('collect_fees')?>
-				<button type="button" class="close modal-dismiss" aria-label="Close">
-					<span aria-hidden="true">×</span>
-				</button>
-			</h4>
+		<header class="panel-heading fee-dialog-heading">
+			<h4 class="panel-title"><i class="fas fa-coins fa-fw"></i> <?=translate('collect_fees')?></h4>
+			<button type="button" class="fee-close modal-dismiss" aria-label="Close">
+				<span aria-hidden="true">&times;</span>
+			</button>
 		</header>
 		<?php echo form_open('fees/selectedFeesPay', array('class' => 'frm-submit' )); ?>
 		<input type="hidden" name="print_now" id="print_now_input" value="0">
@@ -908,6 +978,7 @@ if (moduleIsEnabled('transport')) {
 					<label class="radio-inline" style="font-size: 12px; font-weight: 600; cursor: pointer;">
 						<input type="radio" name="modal_receipt_copy" value="student_right"> Student (A4 Right Half)
 					</label>
+					<?php $renderThirdPaper(true); ?>
 				</div>
 				<div class="col-md-6 text-right">
 					<button type="submit" id="btnSubmitSavePaid" class="btn btn-default mr-xs" data-loading-text="<i class='fas fa-spinner fa-spin'></i> Processing"><i class="fas fa-save"></i> Save/Paid</button>
@@ -939,7 +1010,7 @@ if (moduleIsEnabled('transport')) {
 
 				<div class="form-group" style="margin: 20px 0 10px 0;">
 					<label class="control-label text-weight-bold" style="font-size: 13px; color: #334155; margin-bottom: 8px; display: block;">Enter 6-Digit Verification OTP</label>
-					<input type="text" id="revert_otp_input" class="form-control text-center" maxlength="6" placeholder="• • • • • •" style="font-size: 26px; font-weight: 700; letter-spacing: 8px; height: 52px; border-radius: 8px; border: 2px solid #cbd5e1; box-shadow: inset 0 2px 4px rgba(0,0,0,0.03); max-width: 250px; margin: 0 auto;" autocomplete="off" inputmode="numeric">
+					<input type="text" id="revert_otp_input" class="form-control text-center" maxlength="6" placeholder="Ã¢â‚¬Â¢ Ã¢â‚¬Â¢ Ã¢â‚¬Â¢ Ã¢â‚¬Â¢ Ã¢â‚¬Â¢ Ã¢â‚¬Â¢" style="font-size: 26px; font-weight: 700; letter-spacing: 8px; height: 52px; border-radius: 8px; border: 2px solid #cbd5e1; box-shadow: inset 0 2px 4px rgba(0,0,0,0.03); max-width: 250px; margin: 0 auto;" autocomplete="off" inputmode="numeric">
 					<div id="otp_error_msg" class="text-danger font-weight-semibold" style="display: none; font-size: 12px; margin-top: 8px;"></div>
 				</div>
 
@@ -1228,7 +1299,19 @@ if (moduleIsEnabled('transport')) {
         }
 	});
 
+	$('.third-enabled').on('change', function() {
+		var enabled = this.checked;
+		$('.third-enabled').prop('checked', enabled);
+		$('.third-size').prop('disabled', !enabled).toggle(enabled);
+		$('input[type=radio][name=modal_receipt_copy]').prop('disabled', enabled);
+	});
+
+	$('.third-size').on('change', function() {
+		$('.third-size').val(this.value);
+	});
+
 	function executePayReceiptPrint(source, copyType, $btn) {
+		if ($('.third-enabled:checked').length) copyType = $('.third-size').first().val();
 		if ($btn) $btn.button('loading');
 		var arrayData = [];
 		if (source === 'history') {

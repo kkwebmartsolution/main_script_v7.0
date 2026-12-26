@@ -180,6 +180,26 @@ body:has(.student_a5) {
 	justify-content: space-between;
 	align-items: flex-end;
 }
+@page twoThirds { size: 198mm 210mm; }
+@page oneThird { size: 99mm 210mm; }
+body:has(.student_198) { page: twoThirds; }
+body:has(.student_99) { page: oneThird; }
+:is(.student_third, .student_198, .student_99) #slot_empty {
+	display: none !important;
+}
+:is(.student_third, .student_198, .student_99) #slot_student_copy {
+	/* A 99 mm strip with 6 mm margins on both sides. */
+	width: 87mm !important;
+	min-width: 0 !important;
+	max-width: 100% !important;
+	flex: 0 1 87mm !important;
+	padding: 0 !important;
+	margin-right: auto;
+	overflow-wrap: anywhere;
+}
+:is(.student_third, .student_198, .student_99) .table-responsive td {
+	white-space: normal;
+}
 </style>
 <?php
 $record_array    = json_decode($record);
@@ -353,6 +373,9 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 	<div>
 		<strong style="margin-right: 8px; font-size: 12px; color: #1e293b;"><i class="fas fa-copy"></i> Print Copies:</strong>
 		<div class="btn-group btn-group-sm">
+			<?php foreach (array('student_third' => 'Student 1/3 (A4)', 'student_198' => '198 x 210 mm', 'student_99' => '99 x 210 mm') as $layout => $label): ?>
+				<button type="button" id="btnCopy<?=$layout?>" class="btn btn-default <?= ($receiptLayout ?? '') === $layout ? 'active btn-primary' : '' ?>" onclick="toggleReceiptCopy('<?=$layout?>')"><?=$label?></button>
+			<?php endforeach; ?>
 			<button type="button" id="btnCopyBoth" class="btn btn-default <?=($copyType == 'both' ? 'active btn-primary' : '')?>" onclick="toggleReceiptCopy('both')">
 				<i class="fas fa-columns"></i> Both Copies (Student & Office)
 			</button>
@@ -396,11 +419,12 @@ function autoFitReceipt() {
 	if (!cards || cards.length === 0) return;
 
 	// Target height to match full A4 landscape page height (~725px)
-	var targetA4Height = 725;
+	var baseZoom = document.getElementById('receiptContainer').matches('.student_third, .student_198, .student_99') ? 0.8 : 1;
+	var targetA4Height = Math.floor(725 / baseZoom);
 
 	// 1. Reset zoom and height first to accurately measure natural content height
 	cards.forEach(function(card) {
-		card.style.zoom = 1;
+		card.style.zoom = baseZoom;
 		card.style.transform = 'none';
 		card.style.minHeight = 'auto';
 		card.style.height = 'auto';
@@ -422,7 +446,7 @@ function autoFitReceipt() {
 
 		cards.forEach(function(card) {
 			if ('zoom' in document.body.style) {
-				card.style.zoom = scale;
+				card.style.zoom = baseZoom * scale;
 				card.style.minHeight = Math.floor(targetA4Height / scale) + 'px';
 				card.style.height = '100%';
 			} else {
@@ -436,7 +460,7 @@ function autoFitReceipt() {
 	} else {
 		// Content is normal: match full A4 height so it doesn't look cut in half
 		cards.forEach(function(card) {
-			card.style.zoom = 1;
+			card.style.zoom = baseZoom;
 			card.style.transform = 'none';
 			card.style.minHeight = targetA4Height + 'px';
 			card.style.height = '100%';
@@ -455,8 +479,9 @@ function toggleReceiptCopy(type) {
 
 	if (!slotStudent || !slotOffice) return;
 
-	var layout = type === 'student_a5' || type === 'student_right' ? type : '';
-	['student_a5', 'student_right'].forEach(function(key) {
+	var layouts = ['student_a5', 'student_right', 'student_third', 'student_198', 'student_99'];
+	var layout = layouts.indexOf(type) >= 0 ? type : '';
+	layouts.forEach(function(key) {
 		document.getElementById('btnCopy' + key).className = 'btn btn-default' + (layout === key ? ' active btn-primary' : '');
 	});
 	if (btnBoth) btnBoth.className = 'btn btn-default';
