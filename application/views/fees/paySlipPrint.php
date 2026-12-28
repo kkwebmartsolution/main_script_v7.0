@@ -180,15 +180,20 @@ body:has(.student_a5) {
 	justify-content: space-between;
 	align-items: flex-end;
 }
-@page twoThirds { size: 198mm 210mm; }
-@page oneThird { size: 99mm 210mm; }
-body:has(.student_198) { page: twoThirds; }
-body:has(.student_99) { page: oneThird; }
+@page thirdA4 {
+	size: A4 portrait;
+	margin: 0;
+}
+body:has(.student_third),
+body:has(.student_198),
+body:has(.student_99) {
+	page: thirdA4;
+}
 :is(.student_third, .student_198, .student_99) #slot_empty {
 	display: none !important;
 }
 :is(.student_third, .student_198, .student_99) #slot_student_copy {
-	/* A 99 mm strip with 6 mm margins on both sides. */
+	/* A 99 mm strip with 6 mm margins on both sides (87 x 198 mm receipt). */
 	width: 87mm !important;
 	min-width: 0 !important;
 	max-width: 100% !important;
@@ -197,8 +202,79 @@ body:has(.student_99) { page: oneThird; }
 	margin-right: auto;
 	overflow-wrap: anywhere;
 }
-:is(.student_third, .student_198, .student_99) .table-responsive td {
-	white-space: normal;
+:is(.student_third, .student_198, .student_99) .invoice {
+	padding: 8px 10px !important;
+	font-size: 10px !important;
+	box-sizing: border-box !important;
+}
+:is(.student_third, .student_198, .student_99) .invoice img[alt="Logo"] {
+	max-height: 44px !important;
+}
+:is(.student_third, .student_198, .student_99) .invoice address {
+	font-size: 10px !important;
+	line-height: 1.3 !important;
+}
+:is(.student_third, .student_198, .student_99) .invoice .invoice-items #cell-id {
+	width: 10% !important;
+}
+:is(.student_third, .student_198, .student_99) .invoice .invoice-items #cell-item {
+	width: 60% !important;
+}
+:is(.student_third, .student_198, .student_99) .invoice .invoice-items #cell-price {
+	width: 30% !important;
+}
+:is(.student_third, .student_198, .student_99) .table-responsive td,
+:is(.student_third, .student_198, .student_99) .table-responsive th {
+	white-space: normal !important;
+	padding: 3px 4px !important;
+}
+:is(.student_third, .student_198, .student_99) .invoice-summary ul.amounts {
+	min-width: 0 !important;
+	width: 100% !important;
+	max-width: 220px !important;
+}
+:is(.student_third, .student_198, .student_99) .receipt-signatures > div {
+	width: 46% !important;
+}
+@media print {
+	:is(.student_third, .student_198, .student_99) {
+		display: block !important;
+		position: relative !important;
+		width: 210mm !important;
+		max-width: 210mm !important;
+		height: 99mm !important;
+		max-height: 99mm !important;
+		margin: 0 !important;
+		padding: 0 !important;
+		overflow: hidden !important;
+	}
+	:is(.student_third, .student_198, .student_99) #slot_student_copy {
+		position: absolute !important;
+		left: 6mm !important;
+		top: 93mm !important;
+		width: 87mm !important;
+		min-width: 87mm !important;
+		max-width: 87mm !important;
+		height: 198mm !important;
+		max-height: 198mm !important;
+		float: none !important;
+		flex: none !important;
+		padding: 0 !important;
+		margin: 0 !important;
+		transform: rotate(-90deg) !important;
+		transform-origin: top left !important;
+		box-sizing: border-box !important;
+		overflow: hidden !important;
+	}
+	:is(.student_third, .student_198, .student_99) .invoice {
+		width: 87mm !important;
+		max-width: none !important;
+		height: 198mm !important;
+		min-height: 198mm !important;
+		max-height: none !important;
+		margin: 0 !important;
+		border: 1px solid #333 !important;
+	}
 }
 </style>
 <?php
@@ -256,8 +332,13 @@ foreach ($paymentHistory as $row) {
 }
 $grand_paid = currencyFormat($total_paid + $total_fine);
 
+$enrollID         = !empty($basic['enroll_id']) ? $basic['enroll_id'] : $studentID;
+$invoice          = $this->fees_model->getInvoiceStatus($enrollID);
+$receiptNo        = !empty($invoice['invoice_no'])
+	? ('#' . $invoice['invoice_no'])
+	: (!empty($paymentHistory[0]->id) ? ('#' . $paymentHistory[0]->id) : '');
 $receiptSignature = $this->fees_model->getReceiptSignature($basic['branch_id']);
-$renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $total_discount, $total_fine, $grand_paid, $receiptSignature) {
+$renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $total_discount, $total_fine, $grand_paid, $receiptSignature, $receiptNo) {
 ?>
 	<div class="invoice">
 		<div class="invoice-body">
@@ -282,6 +363,9 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 							<div class="row">
 								<div class="invoice-summary text-left mt-xs" style="margin-left: 2px; margin-right: 2px;">
 									<ul class="amounts" style="margin-bottom: 0;">
+										<?php if ($receiptNo !== ''): ?>
+										<li><?php echo '<strong>Receipt No :</strong> ' . html_escape($receiptNo); ?></li>
+										<?php endif; ?>
 										<li><?php echo '<strong>' . translate('date') . ' :</strong> ' . _d(date('Y-m-d')); ?></li>
 										<li><?php echo '<strong>' . translate('student_name') . ' :</strong> ' . $basic['first_name'] . ' ' . $basic['last_name'] ?></li>
 										<li><?php echo '<strong>' . translate('register_no') . ' :</strong> ' . $basic['register_no'] ?></li>
@@ -415,19 +499,22 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 
 <script type="text/javascript">
 function autoFitReceipt() {
+	var container = document.getElementById('receiptContainer');
 	var cards = document.querySelectorAll('.receipt-slot:not(.empty-slot):not(.slot-hidden) .invoice');
-	if (!cards || cards.length === 0) return;
+	if (!container || !cards || cards.length === 0) return;
 
-	// Target height to match full A4 landscape page height (~725px)
-	var baseZoom = document.getElementById('receiptContainer').matches('.student_third, .student_198, .student_99') ? 0.8 : 1;
-	var targetA4Height = Math.floor(725 / baseZoom);
+	var isThird = container.matches('.student_third, .student_198, .student_99');
+	// Target height: 198mm (~748px) for 1/3 A4 strip, ~725px for A4 landscape half
+	var targetA4Height = isThird ? 748 : 725;
 
-	// 1. Reset zoom and height first to accurately measure natural content height
+	// 1. Reset zoom, transform, and dimensions first to measure natural content height
 	cards.forEach(function(card) {
-		card.style.zoom = baseZoom;
-		card.style.transform = 'none';
-		card.style.minHeight = 'auto';
-		card.style.height = 'auto';
+		card.style.removeProperty('zoom');
+		card.style.removeProperty('transform');
+		card.style.removeProperty('transform-origin');
+		card.style.removeProperty('width');
+		card.style.setProperty('min-height', 'auto', 'important');
+		card.style.setProperty('height', 'auto', 'important');
 	});
 
 	// 2. Measure max content height across active cards
@@ -439,14 +526,22 @@ function autoFitReceipt() {
 		}
 	});
 
-	// 3. If content is longer than A4 height, scale down so it fits strictly on 1 page
+	// 3. If content is longer than page height, scale down so it fits strictly on 1 page
 	if (maxContentHeight > targetA4Height) {
 		var scale = Math.floor((targetA4Height / maxContentHeight) * 98) / 100;
 		if (scale < 0.45) scale = 0.45;
 
 		cards.forEach(function(card) {
-			if ('zoom' in document.body.style) {
-				card.style.zoom = baseZoom * scale;
+			card.style.removeProperty('min-height');
+			card.style.removeProperty('height');
+			if (isThird) {
+				card.style.setProperty('transform', 'scale(' + scale + ')', 'important');
+				card.style.setProperty('transform-origin', 'top left', 'important');
+				card.style.setProperty('width', (87 / scale) + 'mm', 'important');
+				card.style.setProperty('min-height', (198 / scale) + 'mm', 'important');
+				card.style.setProperty('height', (198 / scale) + 'mm', 'important');
+			} else if ('zoom' in document.body.style) {
+				card.style.zoom = scale;
 				card.style.minHeight = Math.floor(targetA4Height / scale) + 'px';
 				card.style.height = '100%';
 			} else {
@@ -458,12 +553,18 @@ function autoFitReceipt() {
 			}
 		});
 	} else {
-		// Content is normal: match full A4 height so it doesn't look cut in half
+		// Content fits normally: restore exact page dimensions via CSS
 		cards.forEach(function(card) {
-			card.style.zoom = baseZoom;
-			card.style.transform = 'none';
-			card.style.minHeight = targetA4Height + 'px';
-			card.style.height = '100%';
+			card.style.removeProperty('zoom');
+			card.style.removeProperty('transform');
+			card.style.removeProperty('transform-origin');
+			card.style.removeProperty('width');
+			card.style.removeProperty('min-height');
+			card.style.removeProperty('height');
+			if (!isThird) {
+				card.style.minHeight = targetA4Height + 'px';
+				card.style.height = '100%';
+			}
 		});
 	}
 }
