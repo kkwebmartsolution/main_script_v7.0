@@ -1244,6 +1244,44 @@ class Fees extends Admin_Controller
         }
     }
 
+    public function class_fee_summary()
+    {
+        if (!get_permission('fees_reports', 'is_view')) {
+            access_denied();
+        }
+        $branch = (int) $this->application_model->get_branch_id();
+        $class = (int) $this->input->post('class_id');
+        $classes = $this->app_lib->getClass($branch);
+        $section = (string) $this->input->post('section_id');
+        $byType = $this->input->post('report_view') !== 'summary';
+        $requireSection = is_array($this->app_lib->getClassTeacher());
+        $sections = array();
+        if ($this->input->post('search')) {
+            if (!$branch || !$class || !isset($classes[$class])) {
+                access_denied();
+            }
+            $sections = $this->app_lib->getSections($class, true);
+            if (!$requireSection) {
+                $sections['all'] = translate('all_sections');
+            }
+            if ($section === '') {
+                $section = 'all';
+            }
+            if (!isset($sections[$section])) {
+                access_denied();
+            }
+            $this->data['students'] = $this->fees_model->getClassFeeSummary($branch, $class, $section, $byType);
+            $this->data['reportTitle'] = get_type_name_by_id('branch', $branch) . ' - ' .
+                get_type_name_by_id('schoolyear', get_session_id(), 'school_year') . ' - ' .
+                $classes[$class] . ' / ' . $sections[$section];
+        }
+        $this->data += compact('branch', 'class', 'classes', 'section', 'sections', 'requireSection', 'byType');
+        $this->data['title'] = 'Class-wise Paid & Unpaid Fees';
+        $this->data['sub_page'] = 'fees/class_fee_summary';
+        $this->data['main_menu'] = 'fees_repots';
+        $this->load->view('layout/index', $this->data);
+    }
+
     public function due_report()
     {
         if (!get_permission('fees_reports', 'is_view')) {

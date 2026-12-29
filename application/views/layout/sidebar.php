@@ -1832,6 +1832,9 @@
                                                     <a
                                                         href="<?= base_url('fees/student_fees_report') ?>"><?= translate('fees_report') ?></a>
                                                 </li>
+                                                <li class="<?= $sub_page == 'fees/class_fee_summary' ? 'nav-active' : '' ?>">
+                                                    <a href="<?= base_url('fees/class_fee_summary') ?>">Class-wise Paid &amp; Unpaid Fees</a>
+                                                </li>
                                                 <li class="<?php if ($sub_page == 'fees/payment_history')
                                                     echo 'nav-active'; ?>">
                                                     <a

@@ -428,6 +428,60 @@ class Fees_model extends MY_Model
         return $results;
     }
 
+    public function getClassFeeSummary($branch, $class, $section, $byType = false)
+    {
+        // Aggregate instalments before joining them to each invoice line.
+        $lines = "SELECT a.student_id AS enrollment, t.name AS fee_type, a.group_id AS fee_group, d.fee_type_id AS type_order, IF(t.system = 1, a.prev_due, d.amount) AS charge,
+                         p.paid, p.discount
+                  FROM fee_allocation a
+                  JOIN fee_groups_details d ON d.fee_groups_id = a.group_id
+                  LEFT JOIN fees_type t ON t.id = d.fee_type_id
+                  LEFT JOIN (
+                      SELECT allocation_id, type_id, SUM(amount) paid, SUM(discount) discount
+                      FROM fee_payment_history GROUP BY allocation_id, type_id
+                  ) p ON p.allocation_id = a.id AND p.type_id = d.fee_type_id
+                  WHERE a.branch_id = ? AND a.session_id = ?";
+        $params = array($branch, get_session_id());
+        if (moduleIsEnabled('transport')) {
+            $lines .= " UNION ALL
+                SELECT f.enroll_id, CONCAT('Transport - ', COALESCE(MONTHNAME(CONCAT('2000-', tf.month, '-01')), tf.month)), 2147483647, f.id, sp.route_fare, p.paid, p.discount
+                FROM transport_fee_details f
+                JOIN enroll te ON te.id = f.enroll_id
+                JOIN student ts ON ts.id = te.student_id AND ts.stoppage_point_id = f.stoppage_point_id
+                JOIN transport_fee_fine tf ON tf.id = f.transport_fee_fine_id
+                JOIN transport_stoppage_point sp ON sp.id = f.stoppage_point_id
+                LEFT JOIN (
+                    SELECT transport_fee_details_id, SUM(amount) paid, SUM(discount) discount
+                    FROM fee_payment_history WHERE transport_fee_details_id > 0
+                    GROUP BY transport_fee_details_id
+                ) p ON p.transport_fee_details_id = f.id
+                WHERE te.branch_id = ? AND te.session_id = ?";
+            array_push($params, $branch, get_session_id());
+        }
+        // Follow invoice order. Keep all charges in the student balance, even when no payment exists.
+        $typeColumn = $byType ? 'fee_type' :
+            "GROUP_CONCAT(DISTINCT CASE WHEN paid > 0 THEN fee_type END ORDER BY fee_group, type_order SEPARATOR ', ')";
+        $groupBy = $byType ? 'enrollment, fee_group, type_order, fee_type HAVING SUM(paid) > 0' : 'enrollment';
+        $join = $byType ? 'INNER JOIN' : 'LEFT JOIN';
+        $sql = "SELECT e.id, e.roll, s.register_no, TRIM(CONCAT_WS(' ', s.first_name, s.last_name)) AS student_name,
+                       se.name AS section_name, COALESCE(b.fee_type, '-') AS fee_type, COALESCE(b.total,0) AS total, COALESCE(b.discount,0) AS discount,
+                       COALESCE(b.paid,0) AS paid, COALESCE(b.total,0) - COALESCE(b.discount,0) - COALESCE(b.paid,0) AS unpaid
+                FROM enroll e
+                JOIN student s ON s.id = e.student_id
+                LEFT JOIN section se ON se.id = e.section_id
+                $join (
+                    SELECT enrollment, $typeColumn AS fee_type, MIN(fee_group) AS group_order, MIN(type_order) AS type_order, SUM(charge) total, SUM(discount) discount, SUM(paid) paid
+                    FROM ($lines) lines_by_student GROUP BY $groupBy
+                ) b ON b.enrollment = e.id
+                WHERE e.branch_id = ? AND e.session_id = ? AND e.class_id = ? AND s.active = 1 AND e.is_alumni = 0";
+        array_push($params, $branch, get_session_id(), $class);
+        if ($section !== 'all') {
+            $sql .= ' AND e.section_id = ?';
+            $params[] = $section;
+        }
+        return $this->db->query($sql . ' ORDER BY se.name, e.roll, student_name, e.id, b.group_order, b.type_order', $params)->result_array();
+    }
+
     public function getDueReport($class_id = '', $section_id = '')
     {
         $branchID = $this->application_model->get_branch_id();
