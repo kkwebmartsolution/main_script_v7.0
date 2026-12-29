@@ -192,7 +192,7 @@ body:has(.student_99) {
 	display: none !important;
 }
 :is(.student_third, .student_198, .student_99) #slot_student_copy {
-	/* A 99 mm strip with 6 mm margins on both sides (87 x 198 mm receipt). */
+	/* 99 mm strip with 6 mm horizontal margins. */
 	width: 87mm !important;
 	min-width: 0 !important;
 	max-width: 100% !important;
@@ -235,16 +235,34 @@ body:has(.student_99) {
 :is(.student_third, .student_198, .student_99) .receipt-signatures > div {
 	width: 46% !important;
 }
+.student_third {
+	--strip-height: 204mm;
+}
+.student_third #slot_student_copy .invoice,
+.student_third #slot_student_copy .invoice address,
+.student_third #slot_student_copy .invoice-items,
+.student_third #slot_student_copy .invoice-summary ul.amounts,
+.student_third #slot_student_copy .receipt-signatures {
+	font-size: 12px !important;
+}
+.student_third #slot_student_copy .invoice-summary ul.amounts {
+	max-width: 100% !important;
+}
+.student_third #slot_student_copy .invoice-items :is(td, th) {
+	padding: 5px 4px !important;
+}
 @media print {
 	/* Keep the strip upright so pagination uses the actual receipt dimensions. */
 	#receiptContainer.student_third {
 		display: block !important;
 		position: absolute !important;
-		top: 6mm !important;
-		left: 6mm !important;
+		top: 3mm !important;
+		left: auto !important;
+		right: 6mm !important;
 		width: 87mm !important;
 		min-height: 0 !important;
-		height: 198mm !important;
+		height: var(--strip-height) !important;
+		max-height: none !important;
 		margin: 0 !important;
 		padding: 0 !important;
 		overflow: hidden !important;
@@ -293,8 +311,8 @@ body:has(.student_99) {
 	:is(.student_third, .student_198, .student_99) .invoice {
 		width: 87mm !important;
 		max-width: none !important;
-		height: 198mm !important;
-		min-height: 198mm !important;
+		height: var(--strip-height, 198mm) !important;
+		min-height: var(--strip-height, 198mm) !important;
 		max-height: none !important;
 		margin: 0 !important;
 		border: 1px solid #333 !important;
@@ -535,8 +553,8 @@ function autoFitReceipt() {
 	var paper = document.getElementById('receiptPaper');
 	var rule = container.classList.contains('student_third') ? '@page { size: A4 landscape; margin: 0; }' : '';
 	if (paper.textContent !== rule) paper.textContent = rule;
-	// Target height: 198mm (~748px) for 1/3 A4 strip, ~725px for A4 landscape half
-	var targetA4Height = isThird ? 748 : 725;
+	var stripHeight = parseFloat(getComputedStyle(container).getPropertyValue('--strip-height')) || 198;
+	var targetA4Height = isThird ? Math.floor(stripHeight * 96 / 25.4) : 725;
 
 	// 1. Reset zoom, transform, and dimensions first to measure natural content height
 	cards.forEach(function(card) {
@@ -569,8 +587,8 @@ function autoFitReceipt() {
 				card.style.setProperty('transform', 'scale(' + scale + ')', 'important');
 				card.style.setProperty('transform-origin', 'top left', 'important');
 				card.style.setProperty('width', (87 / scale) + 'mm', 'important');
-				card.style.setProperty('min-height', (198 / scale) + 'mm', 'important');
-				card.style.setProperty('height', (198 / scale) + 'mm', 'important');
+				card.style.setProperty('min-height', (stripHeight / scale) + 'mm', 'important');
+				card.style.setProperty('height', (stripHeight / scale) + 'mm', 'important');
 			} else if ('zoom' in document.body.style) {
 				card.style.zoom = scale;
 				card.style.minHeight = Math.floor(targetA4Height / scale) + 'px';
