@@ -209,7 +209,11 @@ class Fees_model extends MY_Model
 
     public function getStudentFeeDeposit($allocationID, $typeID)
     {
-        $sqlDeposit = "SELECT IFNULL(SUM(`amount`), '0.00') as `total_amount`, IFNULL(SUM(`discount`), '0.00') as `total_discount`, IFNULL(SUM(`fine`), '0.00') as `total_fine`, GROUP_CONCAT(DISTINCT CASE WHEN `amount` > 0 OR `fine` > 0 THEN NULLIF(`date`, '0000-00-00') END ORDER BY `date`) AS `payment_dates` FROM `fee_payment_history` WHERE `allocation_id` = " . $this->db->escape($allocationID) . " AND `type_id` = " . $this->db->escape($typeID);
+        $sqlDeposit = "SELECT IFNULL(SUM(`amount`), '0.00') as `total_amount`, IFNULL(SUM(`discount`), '0.00') as `total_discount`, IFNULL(SUM(`fine`), '0.00') as `total_fine`, GROUP_CONCAT(DISTINCT CASE WHEN `amount` > 0 OR `fine` > 0 THEN NULLIF(`date`, '0000-00-00') END ORDER BY `date`) AS `payment_dates`,
+            GROUP_CONCAT(DISTINCT CASE WHEN amount > 0 OR fine > 0
+                THEN CONCAT(IFNULL(NULLIF(date, '0000-00-00'), '-'), '|', IFNULL(pt.name, ''))
+                END ORDER BY date, pt.name SEPARATOR '\n') AS payment_details
+            FROM fee_payment_history LEFT JOIN payment_types pt ON pt.id = fee_payment_history.pay_via WHERE `allocation_id` = " . $this->db->escape($allocationID) . " AND `type_id` = " . $this->db->escape($typeID);
         return $this->db->query($sqlDeposit)->row_array();
     }
 
@@ -1056,7 +1060,11 @@ class Fees_model extends MY_Model
 
     public function getStudentTransportFeeDeposit($transport_fee_details_id)
     {
-        $sqlDeposit = "SELECT IFNULL(SUM(`amount`), '0.00') as `total_amount`, IFNULL(SUM(`discount`), '0.00') as `total_discount`, IFNULL(SUM(`fine`), '0.00') as `total_fine`, GROUP_CONCAT(DISTINCT CASE WHEN `amount` > 0 OR `fine` > 0 THEN NULLIF(`date`, '0000-00-00') END ORDER BY `date`) AS `payment_dates` FROM `fee_payment_history` WHERE `transport_fee_details_id` = " . $this->db->escape($transport_fee_details_id);
+        $sqlDeposit = "SELECT IFNULL(SUM(`amount`), '0.00') as `total_amount`, IFNULL(SUM(`discount`), '0.00') as `total_discount`, IFNULL(SUM(`fine`), '0.00') as `total_fine`, GROUP_CONCAT(DISTINCT CASE WHEN `amount` > 0 OR `fine` > 0 THEN NULLIF(`date`, '0000-00-00') END ORDER BY `date`) AS `payment_dates`,
+            GROUP_CONCAT(DISTINCT CASE WHEN amount > 0 OR fine > 0
+                THEN CONCAT(IFNULL(NULLIF(date, '0000-00-00'), '-'), '|', IFNULL(pt.name, ''))
+                END ORDER BY date, pt.name SEPARATOR '\n') AS payment_details
+            FROM fee_payment_history LEFT JOIN payment_types pt ON pt.id = fee_payment_history.pay_via WHERE `transport_fee_details_id` = " . $this->db->escape($transport_fee_details_id);
         return $this->db->query($sqlDeposit)->row_array();
     }
 

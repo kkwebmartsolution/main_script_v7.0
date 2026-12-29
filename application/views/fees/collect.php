@@ -229,7 +229,7 @@ if ($extINTL == true) {
 										</th>
 										<th id="cell-count" class="text-weight-semibold hidden-print">#</th>
 										<th id="cell-item" class="text-weight-semibold"><?=translate("fees_type")?></th>
-										<th id="cell-id" class="text-weight-semibold"><?=translate("payment_date")?></th>
+										<th id="cell-id" class="text-weight-semibold"><?=translate("payment_date")?> (<?=translate("method")?>)</th>
 										<th id="cell-price" class="text-weight-semibold"><?=translate("status")?></th>
 										<th id="cell-price" class="text-weight-semibold"><?=translate("amount")?></th>
 										<th id="cell-price" class="text-weight-semibold"><?=translate("discount")?></th>
@@ -290,7 +290,7 @@ if ($extINTL == true) {
 										</td>
 										<td class="hidden-print"><?php echo $count++;?></td>
 										<td class="text-dark"><?=$row['name']?></td>
-										<td><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
+										<td><?=format_fee_payment_details($deposit['payment_details'])?></td>
 										<td><?php 
 											$status = 0;
 											$labelmode = '';
@@ -352,7 +352,7 @@ if ($extINTL == true) {
 											</td>
 											<td class="hidden-print"><?php echo $count++;?></td>
 											<td class="text-dark"><?php echo $month ?></td>
-											<td><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
+											<td><?=format_fee_payment_details($deposit['payment_details'])?></td>
 											<td><?php 
 												$status = 0;
 												$labelmode = '';

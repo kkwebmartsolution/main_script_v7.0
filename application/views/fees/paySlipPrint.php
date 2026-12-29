@@ -184,7 +184,6 @@ body:has(.student_a5) {
 	size: A4 portrait;
 	margin: 0;
 }
-body:has(.student_third),
 body:has(.student_198),
 body:has(.student_99) {
 	page: thirdA4;
@@ -218,7 +217,7 @@ body:has(.student_99) {
 	width: 10% !important;
 }
 :is(.student_third, .student_198, .student_99) .invoice .invoice-items #cell-item {
-	width: 60% !important;
+	width: 36% !important;
 }
 :is(.student_third, .student_198, .student_99) .invoice .invoice-items #cell-price {
 	width: 30% !important;
@@ -237,7 +236,32 @@ body:has(.student_99) {
 	width: 46% !important;
 }
 @media print {
-	:is(.student_third, .student_198, .student_99) {
+	/* Keep the strip upright so pagination uses the actual receipt dimensions. */
+	#receiptContainer.student_third {
+		display: block !important;
+		position: absolute !important;
+		top: 6mm !important;
+		left: 6mm !important;
+		width: 87mm !important;
+		min-height: 0 !important;
+		height: 198mm !important;
+		margin: 0 !important;
+		padding: 0 !important;
+		overflow: hidden !important;
+	}
+	.student_third #slot_student_copy {
+		float: none !important;
+		height: 100% !important;
+		margin: 0 !important;
+	}
+	.student_third .receipt-bottom-bar {
+		flex: none;
+	}
+	.student_third .table-responsive {
+		overflow: visible !important;
+	}
+
+	:is(.student_198, .student_99) {
 		display: block !important;
 		position: relative !important;
 		width: 210mm !important;
@@ -248,7 +272,7 @@ body:has(.student_99) {
 		padding: 0 !important;
 		overflow: hidden !important;
 	}
-	:is(.student_third, .student_198, .student_99) #slot_student_copy {
+	:is(.student_198, .student_99) #slot_student_copy {
 		position: absolute !important;
 		left: 6mm !important;
 		top: 93mm !important;
@@ -277,6 +301,7 @@ body:has(.student_99) {
 	}
 }
 </style>
+<style id="receiptPaper"></style>
 <?php
 $record_array    = json_decode($record);
 $currency_symbol = $global_config['currency_symbol'];
@@ -302,14 +327,14 @@ $total_balance  = 0;
 $total_amount   = 0;
 $payment_ids = array_filter(array_column($record_array, 'payment_id'));
 if (!empty($payment_ids)) {
-	$this->db->select('*');
-	$this->db->where_in('id', $payment_ids);
+	$this->db->select('fee_payment_history.*, pt.name as method_name')->join('payment_types pt', 'pt.id = fee_payment_history.pay_via', 'left');
+	$this->db->where_in('fee_payment_history.id', $payment_ids);
 	$this->db->from('fee_payment_history');
 	$paymentHistory = $this->db->get()->result();
 } else {
 	$paymentHistory = array();
 	foreach ($record_array as $rec) {
-		$this->db->select('*');
+		$this->db->select('fee_payment_history.*, pt.name as method_name')->join('payment_types pt', 'pt.id = fee_payment_history.pay_via', 'left');
 		$this->db->from('fee_payment_history');
 		if (isset($rec->feeType) && $rec->feeType == 'transport' && !empty($rec->trans_fd_id)) {
 			$this->db->where('transport_fee_details_id', $rec->trans_fd_id);
@@ -386,6 +411,7 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 						<tr class="text-dark">
 							<th id="cell-id" class="text-weight-semibold" style="padding: 5px 6px;">#</th>
 							<th id="cell-item" class="text-weight-semibold" style="padding: 5px 6px;"><?= translate('fees_type') ?></th>
+                            <th style="padding: 5px 6px;"><?= translate('method') ?></th>
 							<th id="cell-price" class="text-weight-semibold" style="padding: 5px 6px; text-align: right;"><?= translate('amount') ?></th>
 						</tr>
 					</thead>
@@ -406,7 +432,8 @@ $renderCopy = function($copy_title) use ($basic, $paymentHistory, $total_paid, $
 								echo translate('transport_fees') . " - $month";
 							}
 							?></td>
-							<td style="padding: 4px 6px; text-align: right;"><?php echo currencyFormat($paid); ?></td>
+							<td style="padding: 4px 6px;"><?= ($paid > 0 || $row->fine > 0) ? fee_payment_method_label($row->method_name) : '-' ?></td>
+                            <td style="padding: 4px 6px; text-align: right;"><?php echo currencyFormat($paid); ?></td>
 						</tr>
 						<?php } ?>
 					</tbody>
@@ -504,6 +531,10 @@ function autoFitReceipt() {
 	if (!container || !cards || cards.length === 0) return;
 
 	var isThird = container.matches('.student_third, .student_198, .student_99');
+	// Set the unnamed page directly, including when switching copies in the popup.
+	var paper = document.getElementById('receiptPaper');
+	var rule = container.classList.contains('student_third') ? '@page { size: A4 landscape; margin: 0; }' : '';
+	if (paper.textContent !== rule) paper.textContent = rule;
 	// Target height: 198mm (~748px) for 1/3 A4 strip, ~725px for A4 landscape half
 	var targetA4Height = isThird ? 748 : 725;
 
@@ -529,7 +560,7 @@ function autoFitReceipt() {
 	// 3. If content is longer than page height, scale down so it fits strictly on 1 page
 	if (maxContentHeight > targetA4Height) {
 		var scale = Math.floor((targetA4Height / maxContentHeight) * 98) / 100;
-		if (scale < 0.45) scale = 0.45;
+		if (!isThird && scale < 0.45) scale = 0.45;
 
 		cards.forEach(function(card) {
 			card.style.removeProperty('min-height');
@@ -624,7 +655,7 @@ function toggleReceiptCopy(type) {
 		container.className = 'receipt-page-container row';
 	}
 
-	setTimeout(autoFitReceipt, 50);
+	autoFitReceipt();
 }
 
 // Auto fit on load and before printing

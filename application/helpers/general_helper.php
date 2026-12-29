@@ -383,6 +383,25 @@ function _d($date)
     return date($formats, strtotime($date));
 }
 
+function fee_payment_method_label($name)
+{
+    $name = trim((string) $name);
+    return $name === '' ? '-' : html_escape(strcasecmp($name, 'upi') === 0 ? 'UPI' : $name);
+}
+
+function format_fee_payment_details($details)
+{
+    if (empty($details)) {
+        return '-';
+    }
+    $lines = array();
+    foreach (explode("\n", $details) as $entry) {
+        list($date, $method) = explode('|', $entry, 2);
+        $lines[] = ($date === '-' ? '-' : _d($date)) . ' (' . fee_payment_method_label($method) . ')';
+    }
+    return implode('<br>', $lines);
+}
+
 function format_fee_payment_dates($dates)
 {
     return empty($dates) ? '-' : implode(', ', array_map('_d', explode(',', $dates)));

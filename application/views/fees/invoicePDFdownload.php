@@ -159,7 +159,7 @@ if ($len > 0) {
 				<tr class="text-dark" style="border-top: 0;">
 					<th id="cell-count" class="text-weight-semibold">#</th>
 					<th id="cell-item" class="text-weight-semibold"><?=translate("fees_type")?></th>
-					<th class="text-weight-semibold"><?=translate("payment_date")?></th>
+					<th class="text-weight-semibold"><?=translate("payment_date")?> (<?=translate("method")?>)</th>
 					<th class="text-weight-semibold"><?=translate("status")?></th>
 					<th class="text-weight-semibold"><?=translate("amount")?></th>
 					<th class="text-weight-semibold"><?=translate("discount")?></th>
@@ -202,7 +202,7 @@ if ($len > 0) {
 				<tr>
 					<td><?php echo $count++;?></td>
 					<td class="text-dark"><?=$row['name']?></td>
-					<td><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
+					<td><?=format_fee_payment_details($deposit['payment_details'])?></td>
 					<td><?php 
 						$status = 0;
 						$labelmode = '';
@@ -249,7 +249,7 @@ foreach ($transport_fees as $key => $value) {
 					<tr>
 						<td><?php echo $count++;?></td>
 						<td class="text-dark"><?php echo $month ?></td>
-						<td><?=format_fee_payment_dates($deposit['payment_dates'])?></td>
+						<td><?=format_fee_payment_details($deposit['payment_details'])?></td>
 						<td><?php 
 							$status = 0;
 							$labelmode = '';
