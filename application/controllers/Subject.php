@@ -117,16 +117,36 @@ class Subject extends Admin_Controller
     }
 
     // moderator class assign save all information
+    private function assignment_ids($input)
+    {
+        $ids = array();
+        foreach (is_array($input) ? $input : array($input) as $value) {
+            if (!is_string($value) && !is_int($value)) {
+                return array();
+            }
+            foreach (explode(',', (string) $value) as $id) {
+                $id = trim($id);
+                if ($id === '') {
+                    continue;
+                }
+                if (!ctype_digit($id) || (int) $id < 1 || (string) (int) $id !== ltrim($id, '0')) {
+                    return array();
+                }
+                $ids[(int) $id] = (string) (int) $id;
+            }
+        }
+        return array_values($ids);
+    }
+
     public function class_assign_save()
     {
         if ($_POST) {
             if (get_permission('subject_class_assign', 'is_add')) {
-                foreach (array('class_ids', 'subjects') as $field) {
-                    $values = $this->input->post($field);
-                    if (!is_array($values) || empty($values) || count(array_filter($values, function ($value) {
-                        return is_scalar($value) && ctype_digit((string) $value) && (int) $value > 0;
-                    })) !== count($values)) {
-                        echo json_encode(array('status' => 'fail', 'url' => '', 'error' => array($field . '[]' => 'Please select at least one valid item.')));
+                $data = $this->input->post();
+                foreach (array('class_ids' => 'class', 'subjects' => 'subject') as $field => $label) {
+                    $data[$field] = $this->assignment_ids($this->input->post($field));
+                    if (empty($data[$field])) {
+                        echo json_encode(array('status' => 'fail', 'url' => '', 'error' => array($field . '[]' => "Please select at least one valid $label.")));
                         return;
                     }
                 }
@@ -137,13 +157,14 @@ class Subject extends Admin_Controller
                 if (is_superadmin_loggedin()) {
                     $this->form_validation->set_rules('branch_id', translate('branch'), 'required');
                 }
+                $this->form_validation->set_data($data);
                 $this->form_validation->set_rules('class_ids[]', translate('class'), 'required|integer');
                 $this->form_validation->set_rules('section_id', translate('section'), 'trim|required');
                 $this->form_validation->set_rules('subjects[]', translate('subject'), 'trim|required');
                 if ($this->form_validation->run() !== false) {
                     $branchID = $this->application_model->get_branch_id();
-                    $classIDs = $this->input->post('class_ids');
-                    $subjects = $this->input->post('subjects');
+                    $classIDs = $data['class_ids'];
+                    $subjects = $data['subjects'];
                     $sectionID = $this->input->post('section_id');
                     $error = array();
                     $targets = array();
